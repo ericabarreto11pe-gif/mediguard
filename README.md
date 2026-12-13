@@ -269,9 +269,14 @@ Keyboard (click in the Game view first): `M` mission, `S` emergency stop, `R` re
 | Right top — **Robot / QNX** | robot state, battery, speed, gripper load, QNX state and hold rule, IP / CONNECT, event log |
 | Right bottom — **Bedside tablet** | patient identity, vitals, next medication, CALL THE ROBOT |
 
-### QNX-side web interface (`http://<qnx-ip>:8080`)
+### Web Command Center for hospital staff
 
-![QNX controller web interface](qnx/docs/capture_interface.png)
+A React dashboard ([`qnx/dashboard`](qnx/dashboard/README.md)) that speaks the same protocol. Below, QNX
+imposed `SAFE_HOLD` (rule P2, package slipping) and staff follow the Safe Recovery procedure: QNX
+only accepts the resume once its checks S1–S6 are all green.
+(Screenshot taken in the dashboard's built-in simulation mode.)
+
+![MediGuard Command Center: Safe Recovery after a P2 SAFE_HOLD](qnx/dashboard/docs/screenshot-safe-recovery.png)
 
 ## 7. Results measured on the real QNX target
 
