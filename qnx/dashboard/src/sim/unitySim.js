@@ -4,7 +4,7 @@
  *   - executes robot_command messages from QNX,
  *   - reports RAW sensor facts (robot_telemetry, payload_telemetry, obstacle),
  *   - never classifies the payload and never decides a safety reaction,
- *     except its own local watchdog: no QNX heartbeat for 250 ms -> freeze.
+ *     except its own local watchdog: no QNX heartbeat for 400 ms -> freeze.
  * The C# scripts in Unity should mirror this behaviour message for message.
  */
 import { PROTOCOL_VERSION, ROBOT_CMD, ROBOT_MODE } from '../protocol/protocol.js';
@@ -12,7 +12,7 @@ import { PHARMACY } from '../data/hospital.js';
 
 const BASE_SPEED = 1.2;          // m/s
 const NOMINAL_GRIP_N = 40;
-const LOCAL_WATCHDOG_MS = 250;   // same as MG_ROBOT_WATCHDOG_MS
+const LOCAL_WATCHDOG_MS = 400;   // Unity QnxLink.localWatchdogMs (below QNX C1 500 ms)
 
 const msg = (type, body) => ({ v: PROTOCOL_VERSION, type, src: 'unity', ...body });
 

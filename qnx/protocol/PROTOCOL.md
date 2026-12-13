@@ -15,7 +15,7 @@ Unity 6 simulator     <-- TCP, NDJSON -->                           QNX gateway 
 | Component | Responsibility | Never does |
 |---|---|---|
 | **QNX** | Only safety authority: validates missions (M-rules), classifies the payload (P-rules), watchdogs (C-rules), imposes SAFE_HOLD, validates recovery (S-rules). Answers every request with a `verdict`. | Trust a client's opinion of safety |
-| **Unity** | Executes `robot_command`, reports raw sensor facts, simulates physical faults. Local watchdog: freezes itself if QNX is silent > 250 ms (stricter, never more permissive). | Classify the payload or resume by itself |
+| **Unity** | Executes `robot_command`, reports raw sensor facts, simulates physical faults. Local watchdog: freezes itself if QNX is silent > 400 ms (stricter, never more permissive). | Classify the payload or resume by itself |
 | **React** | Displays state, sends requests (missions, faults, acknowledgements, recovery). | Compute a safety state |
 | **Bridge** | Forwards messages verbatim; simulates network faults (COMM_LOSS, NETWORK_DELAY) for the lab. | Make a safety decision |
 
@@ -145,7 +145,7 @@ Unity may add optional fields (for example `arm_angle`, `gripper_open`, or a `pa
 
 | `type` | Rate | Fields |
 |---|---|---|
-| `heartbeat` | 20 Hz | — (Unity freezes itself if none for 250 ms) |
+| `heartbeat` | 20 Hz | — (Unity freezes itself if none for 400 ms) |
 | `controller_state` | 5 Hz + on change | `ctrl_state`, `hold_reason`, `hold_rule`, `speed_limit`, `payload_status`, `payload_severity`, `active_mission_id` |
 | `robot_command` | on decision | `id` (increasing), `command`, plus parameters below |
 | `event`, `alert`, `mission_update` | on change | Same messages as QNX → UI (§6), forwarded for the Unity HUD. Optional for Unity to display |

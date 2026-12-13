@@ -59,6 +59,6 @@ live status, mission progress, trajectory and QNX event log.
 
 ## Known limitation: Wi-Fi jitter
 
-Measured PC <-> Mac ping: 22-318 ms. The Unity local watchdog (250 ms) and QNX rule C1 (500 ms)
+Measured PC <-> Mac ping: 22-318 ms. The Unity local watchdog (400 ms) and QNX rule C1 (500 ms)
 then freeze the robot regularly. Use Ethernet or a dedicated phone hotspot for the demo, or tick
 *Auto-resume* in the console (resumes only while QNX is ACTIVE).

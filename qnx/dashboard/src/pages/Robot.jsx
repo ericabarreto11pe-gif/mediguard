@@ -31,7 +31,7 @@ export default function Robot() {
               <tr><td>Unity → QNX telemetry</td><td><Pill value={!!link?.ok} label={link?.ok ? 'OK' : 'LOST'} /></td><td>{link?.age_ms ?? '—'} ms ago</td></tr>
               <tr><td>Link latency</td><td><Pill tone={link?.latency_ms > 300 ? 'warning' : 'good'} label={link?.latency_ms > 300 ? 'HIGH' : 'OK'} /></td><td>{link?.latency_ms ?? '—'} ms</td></tr>
               <tr><td>QNX link watchdog (C1)</td><td colSpan="2">SAFE_HOLD if silent &gt; 500 ms</td></tr>
-              <tr><td>Robot local watchdog</td><td><Pill value={!robot?.local_watchdog} label={robot?.local_watchdog ? 'TRIPPED' : 'ARMED'} /></td><td>Freezes if QNX silent &gt; 250 ms</td></tr>
+              <tr><td>Robot local watchdog</td><td><Pill value={!robot?.local_watchdog} label={robot?.local_watchdog ? 'TRIPPED' : 'ARMED'} /></td><td>Freezes if QNX silent &gt; 400 ms</td></tr>
             </tbody>
           </table>
         </Card>

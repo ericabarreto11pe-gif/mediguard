@@ -22,7 +22,7 @@
  *   WARNING (obstacle, colis instable, patient en avertissement) ou
  *   RECOVERY (3 s à 30 % après une reprise).
  *   Contrôleur injoignable -> SAFE_HOLD et PLUS DE HEARTBEAT : le chien de
- *   garde de Unity (250 ms) fige le robot de lui-même.
+ *   garde de Unity (400 ms) fige le robot de lui-même.
  *
  * Règles décidées ici, côté QNX (PROTOCOL.md section 4) :
  *   C1 (Unity muet > 500 ms), P1..P5 (colis), O1 (obstacle),

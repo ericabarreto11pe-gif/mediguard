@@ -6,7 +6,7 @@ const FAULTS = [
   { id: 'PACKAGE_UNSTABLE', title: 'Simulate unstable package', where: 'Unity physics', expect: 'P1 WARNING: speed limited to 40 %. If it starts to slip: P2 SAFE_HOLD before it falls.' },
   { id: 'PACKAGE_DROP', title: 'Simulate package drop', where: 'Unity physics', expect: 'P3 CRITICAL: SAFE_HOLD, incident opened, staff must inspect the package.' },
   { id: 'PACKAGE_LOST', title: 'Simulate package lost', where: 'Unity physics', expect: 'P4 CRITICAL after 1 s without detection: SAFE_HOLD.' },
-  { id: 'COMM_LOSS', title: 'Simulate communication loss', where: 'Bridge / network', expect: 'C1: QNX gets no telemetry for 500 ms → SAFE_HOLD. Unity freezes itself after 250 ms.' },
+  { id: 'COMM_LOSS', title: 'Simulate communication loss', where: 'Bridge / network', expect: 'C1: QNX gets no telemetry for 500 ms → SAFE_HOLD. Unity freezes itself after 400 ms.' },
   { id: 'NETWORK_DELAY', title: 'Simulate network delay (450 ms)', where: 'Bridge / network', expect: 'C2 WARNING: latency above 300 ms, speed limited to 50 %.' },
   { id: 'UNITY_CRASH', title: 'Simulate robot simulator crash', where: 'Unity process', expect: 'C1 SAFE_HOLD. When cleared, Unity restarts frozen and waits for an authorised recovery.' },
   { id: 'SENSOR_FREEZE', title: 'Freeze payload sensors', where: 'Unity sensors', expect: 'P5: stale payload data for 1 s → SAFE_HOLD (unknown = unsafe).' },
