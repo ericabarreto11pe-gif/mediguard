@@ -1,94 +1,94 @@
-# QNX_EVIDENCE — ce que MediGuard utilise de QNX
+# QNX_EVIDENCE — what MediGuard uses from QNX
 
-Ce document relie chaque fonction QNX à l'endroit précis du code et à la preuve à montrer au jury.
-Les captures et mesures sont à compléter sur la vraie cible (cases « Preuve »).
+This document links each QNX feature to the exact place in the code and to the evidence to show the jury.
+Screenshots and measurements are to be completed on the real target ("Evidence" items).
 
-## 1. Messagerie native du micro-noyau
+## 1. Native micro-kernel messaging
 
-| Appel | Où | Pourquoi |
+| Call | Where | Why |
 |---|---|---|
-| `name_attach()` | `common/mg_ipc_qnx.c` `mg_server_create` | publie `mediguard_ctrl` et `mediguard_robot` sous `/dev/name/local/` |
-| `MsgReceive()` | `mg_receive` | boucle serveur unique du contrôleur et du robot |
-| `MsgReply()` / `MsgError()` | `mg_reply`, `mg_reply_error` | réponse synchrone, erreurs explicites |
-| `name_open()` / `MsgSend()` | `mg_connect`, `mg_send` | moniteur → contrôleur, contrôleur → robot, passerelle → contrôleur |
-| `TimerTimeout(_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY)` | `mg_send` | aucun appelant ne reste bloqué par un serveur planté ou figé (30 ms vers le robot) |
-| gestion `_IO_CONNECT`, `_PULSE_CODE_DISCONNECT` | `mg_receive` | protocole propre de `name_attach` |
+| `name_attach()` | `common/mg_ipc_qnx.c` `mg_server_create` | publishes `mediguard_ctrl` and `mediguard_robot` under `/dev/name/local/` |
+| `MsgReceive()` | `mg_receive` | single server loop of the controller and the robot |
+| `MsgReply()` / `MsgError()` | `mg_reply`, `mg_reply_error` | synchronous reply, explicit errors |
+| `name_open()` / `MsgSend()` | `mg_connect`, `mg_send` | monitor → controller, controller → robot, gateway → controller |
+| `TimerTimeout(_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY)` | `mg_send` | no caller stays blocked by a crashed or hung server (30 ms to the robot) |
+| handling of `_IO_CONNECT`, `_PULSE_CODE_DISCONNECT` | `mg_receive` | clean `name_attach` protocol |
 
-Conception : les envois vont toujours dans le même sens (**hiérarchie d'envoi**), donc aucun interblocage n'est possible. Le robot ne fait que répondre.
+Design: sends always go in the same direction (**send hierarchy**), so no deadlock is possible. The robot only replies.
 
-Preuve : `ls /dev/name/local/` et `pidin -f anp` (états SEND/REPLY/RECEIVE) pendant la démo.
+Evidence: `ls /dev/name/local/` and `pidin -f anp` (SEND/REPLY/RECEIVE states) during the demo.
 
-## 2. Timers et pulses
+## 2. Timers and pulses
 
-| Appel | Où |
+| Call | Where |
 |---|---|
 | `ConnectAttach(..., _NTO_SIDE_CHANNEL)` + `SIGEV_PULSE_INIT` + `timer_create(CLOCK_MONOTONIC)` + `timer_settime` | `mg_server_add_timer` |
 
-Moniteur 50 ms, contrôleur 20 ms, robot 10 ms. Le pulse est livré à la priorité du thread qui a créé le timer. Pas de `sleep()` dans les boucles temps réel.
+Monitor 50 ms, controller 20 ms, robot 10 ms. The pulse is delivered at the priority of the thread that created the timer. No `sleep()` in the real-time loops.
 
-## 3. Priorités et héritage de priorité
+## 3. Priorities and priority inheritance
 
-| Processus | Priorité (SCHED_RR) |
+| Process | Priority (SCHED_RR) |
 |---|---|
 | `mg_monitor` | 30 |
 | `mg_controller` | 29 |
 | `mg_robot` | 29 |
-| `mg_gateway` | 10 (et ses threads de charge `--cpu-load`) |
+| `mg_gateway` | 10 (and its `--cpu-load` load threads) |
 
-`mg_set_priority()` (`common/mg_common.c`) utilise `pthread_setschedparam`. Quand le moniteur (30) envoie une alerte, le contrôleur reçoit le message **à la priorité 30** (héritage de priorité de QNX), puis l'envoi au robot se fait aussi à 30. Le chemin critique n'est donc jamais retardé par la passerelle web.
+`mg_set_priority()` (`common/mg_common.c`) uses `pthread_setschedparam`. When the monitor (30) sends an alert, the controller receives the message **at priority 30** (QNX priority inheritance), and the send to the robot also runs at 30. The critical path is therefore never delayed by the web gateway.
 
-`mlockall()` évite les défauts de page pendant une alerte.
+`mlockall()` avoids page faults during an alert.
 
-Preuve : `pidin -f anp | grep mg_` ; mesure comparative ci-dessous.
+Evidence: `pidin -f anp | grep mg_`; comparative measurement below.
 
 ## 4. HAM (High Availability Manager)
 
-`controller/supervisor.c`, compilé avec `-DMG_HAVE_HAM`, lié à `-lham` :
+`controller/supervisor.c`, built with `-DMG_HAVE_HAM`, linked with `-lham`:
 
-- `ham_connect()` ; si échec → repli interne automatique ;
-- pour le robot et le moniteur : `ham_attach(nom, 0, pid, ligne_de_commande, 0)` ;
-- `ham_condition(e, CONDDEATH, "mort", HREARMAFTERRESTART)` ;
-- `ham_action_restart(c, "relance", ligne, HREARMAFTERRESTART)` → HAM relance le processus ;
-- `ham_action_notify_pulse(c, "prevenir", ND_LOCAL_NODE, getpid(), chid, MG_PULSE_HAM_DEATH, index, HREARMAFTERRESTART)` → HAM prévient le contrôleur, qui passe en HOLD et chronomètre la récupération ;
-- `ham_detach_name()` au démarrage (reste d'une exécution précédente) et à l'arrêt.
+- `ham_connect()`; on failure → automatic internal fallback;
+- for the robot and the monitor: `ham_attach(name, 0, pid, command_line, 0)`;
+- `ham_condition(e, CONDDEATH, "death", HREARMAFTERRESTART)`;
+- `ham_action_restart(c, "restart", line, HREARMAFTERRESTART)` → HAM restarts the process;
+- `ham_action_notify_pulse(c, "notify", ND_LOCAL_NODE, getpid(), chid, MG_PULSE_HAM_DEATH, index, HREARMAFTERRESTART)` → HAM notifies the controller, which goes into HOLD and times the recovery;
+- `ham_detach_name()` at start-up (leftover from a previous run) and at shutdown.
 
-Récupération en plusieurs étapes : un robot **figé** ne meurt pas tout seul. Le contrôleur détecte 3 délais dépassés (≈ 90 ms), passe en HOLD, envoie `SIGKILL`, puis HAM relance. Le robot redémarre en HOLD (démarrage sûr) et le contrôleur reste en HOLD jusqu'à une reprise validée par les règles.
+Multi-step recovery: a **hung** robot does not die by itself. The controller detects 3 timeouts (≈ 90 ms), goes into HOLD, sends `SIGKILL`, then HAM restarts it. The robot restarts in HOLD (safe start) and the controller stays in HOLD until a resume validated by the rules.
 
-Repli sans HAM : `waitpid(WNOHANG)` + `posix_spawn()` après 150 ms, même chemin pour le reste. Voyant « Supervision : repli interne » dans l'interface. Alternative certifiée à étudier : QPLMS.
+Fallback without HAM: `waitpid(WNOHANG)` + `posix_spawn()` after 150 ms, same path for the rest. "Supervision: internal fallback" status light in the interface. Certified alternative to study: QPLMS.
 
-À vérifier le premier jour : présence du binaire `ham`, de `<ha/ham.h>` et de `libham` dans le SDP 8.0. Sinon `make qnx HAM=0`.
+To check on day one: presence of the `ham` binary, of `<ha/ham.h>` and of `libham` in SDP 8.0. Otherwise `make qnx HAM=0`.
 
-Preuve : bouton « Planter le robot » → journal « pulse HAM : robot mort » puis « robot de retour (pid …) : récupération en … ms ».
+Evidence: "Crash the robot" button → log "HAM pulse: robot dead" then "robot back (pid …): recovered in … ms".
 
-## 5. Isolation des pannes (micro-noyau)
+## 5. Fault isolation (micro-kernel)
 
-- Plantage réel (`SIGSEGV`, `--crash-after`) du robot ou du moniteur : les autres processus continuent ; `dumper` peut produire un core.
-- Le robot a son propre chien de garde (250 ms) : si le **contrôleur** meurt, le robot passe en HOLD seul.
-- Le contrôleur a un chien de garde sur le moniteur (500 ms → HOLD, 1 s → `SIGKILL` + relance).
-- L'IA est hors de la cible QNX : elle ne peut que proposer, par la passerelle.
+- A real crash (`SIGSEGV`, `--crash-after`) of the robot or the monitor: the other processes keep running; `dumper` can produce a core.
+- The robot has its own watchdog (250 ms): if the **controller** dies, the robot goes into HOLD on its own.
+- The controller has a watchdog on the monitor (500 ms → HOLD, 1 s → `SIGKILL` + restart).
+- The AI runs outside the QNX target: it can only propose, through the gateway.
 
-## 6. Mesures (à remplir sur la cible)
+## 6. Measurements (to fill in on the target)
 
-Latence mesurée = instant de la mesure (horodatage `CLOCK_MONOTONIC` dans le moniteur) → réponse du robot confirmant le HOLD.
-Ce sont des **mesures comparatives** dans une machine virtuelle, pas une garantie temps réel.
+Measured latency = time of the measurement (`CLOCK_MONOTONIC` timestamp in the monitor) → robot reply confirming HOLD.
+These are **comparative measurements** in a virtual machine, not a real-time guarantee.
 
 ```sh
 GW=http://<ip>:8080 N=10 ./scripts/bench_latency.sh
 ```
 
-| Configuration | n | min | moy | max |
+| Configuration | n | min | avg | max |
 |---|---|---|---|---|
-| Simulation Linux (référence, sans valeur temps réel) | 1 | 239 µs | 239 µs | 239 µs |
-| QNX VM, moniteur prio 30, sans charge | | | | |
-| QNX VM, moniteur prio 30, passerelle `--cpu-load 4` (prio 10) | | | | |
-| QNX VM, moniteur `--prio 5`, passerelle `--cpu-load 4` (prio 10) | | | | |
-| Raspberry Pi 4 (si disponible) | | | | |
+| Linux simulation (reference, no real-time value) | 1 | 239 µs | 239 µs | 239 µs |
+| QNX VM, monitor prio 30, no load | | | | |
+| QNX VM, monitor prio 30, gateway `--cpu-load 4` (prio 10) | | | | |
+| QNX VM, monitor `--prio 5`, gateway `--cpu-load 4` (prio 10) | | | | |
+| Raspberry Pi 4 (if available) | | | | |
 
-Temps de récupération du robot :
+Robot recovery time:
 
-| Panne | Supervision | Récupération |
+| Fault | Supervision | Recovery |
 |---|---|---|
-| plantage (simulation Linux, repli interne) | interne | ≈ 180 ms |
-| blocage (simulation Linux, repli interne) | interne | ≈ 240 ms |
-| plantage (QNX) | HAM | |
-| blocage (QNX) | HAM | |
+| crash (Linux simulation, internal fallback) | internal | ≈ 180 ms |
+| hang (Linux simulation, internal fallback) | internal | ≈ 240 ms |
+| crash (QNX) | HAM | |
+| hang (QNX) | HAM | |

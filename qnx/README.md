@@ -1,138 +1,144 @@
-# MediGuard — l'IA propose, QNX décide
+# MediGuard — the AI proposes, QNX decides
 
-Robot d'assistance médicale 2D dont **chaque action proposée par une IA est validée par un contrôleur de sécurité temps réel sous QNX 8.0**. Si le patient décroche, si l'IA propose quelque chose de dangereux, répond trop tard ou se tait, si un processus plante ou se fige, le robot passe **en HOLD tout seul**, et le système se répare (HAM).
+A 2D medical assistance robot where **every action proposed by an AI is validated by a real-time safety controller running on QNX 8.0**. If the patient deteriorates, if the AI proposes something dangerous, answers too late or goes silent, if a process crashes or hangs, the robot goes **into HOLD on its own**, and the system repairs itself (HAM).
 
-Catégorie hackathon : **Robotique et médical**.
+Hackathon category: **Robotics and medical**.
 
-## Pourquoi un système temps réel ?
+## Why a real-time system?
 
-Un robot au chevet d'un patient doit s'arrêter **dans un délai borné** quand une alerte arrive, quoi qu'il se passe par ailleurs (IA lente, interface web surchargée, panne d'un service). QNX apporte exactement ça :
+A robot at a patient's bedside must stop **within a bounded delay** when an alert arrives, whatever else is happening (slow AI, overloaded web UI, crashed service). QNX provides exactly that:
 
-- messagerie synchrone `MsgSend/MsgReceive/MsgReply` avec **héritage de priorité** : l'alerte du moniteur (prio 30) traverse contrôleur et robot à sa propre priorité ;
-- **timers à pulse** pour des boucles périodiques sans dérive (20 Hz moniteur, 50 Hz contrôleur, 100 Hz robot) ;
-- **priorités strictes** : la passerelle web tourne à 10, elle ne peut pas retarder le chemin critique ;
-- **HAM** (High Availability Manager) pour relancer automatiquement un processus mort ;
-- micro-noyau : un service qui plante n'emporte pas le reste.
+- synchronous messaging `MsgSend/MsgReceive/MsgReply` with **priority inheritance**: the monitor's alert (prio 30) crosses the controller and the robot at its own priority;
+- **pulse timers** for drift-free periodic loops (monitor 20 Hz, controller 50 Hz, robot 100 Hz);
+- **strict priorities**: the web gateway runs at 10, it cannot delay the critical path;
+- **HAM** (High Availability Manager) to restart a dead process automatically;
+- micro-kernel: a crashing service does not take the rest down.
 
 ## Architecture
 
 ```
-  Mac/PC                         QNX 8.0 (VM, QEMU ou Raspberry Pi)
+  Mac/PC                         QNX 8.0 (VM, QEMU or Raspberry Pi)
  ┌───────────────┐   HTTP   ┌──────────────┐  MsgSend   ┌────────────────┐  MsgSend  ┌──────────┐
  │ ai_service.py │ ───────▶ │  mg_gateway  │ ─────────▶ │ mg_controller  │ ────────▶ │ mg_robot │
- │ (Ollama local │          │  prio 10     │            │ prio 29        │           │ prio 29  │
- │  ou simulée)  │          └──────▲───────┘            │ validateur     │           │ 100 Hz   │
- └───────────────┘                 │ HTTP               │ superviseur    │           └──────────┘
+ │ (local Ollama │          │  prio 10     │            │ prio 29        │           │ prio 29  │
+ │  or simulated)│          └──────▲───────┘            │ validator      │           │ 100 Hz   │
+ └───────────────┘                 │ HTTP               │ supervisor     │           └──────────┘
  ┌───────────────┐                 │                    └──────▲─────────┘
- │ navigateur    │ ────────────────┘                    MsgSend│ (20 Hz)
- │ interface 2D  │                                      ┌──────┴─────┐       ┌─────┐
- └───────────────┘                                      │ mg_monitor │       │ HAM │ relance + pulse
+ │ browser       │ ────────────────┘                    MsgSend│ (20 Hz)
+ │ 2D interface  │                                      ┌──────┴─────┐       ┌─────┐
+ └───────────────┘                                      │ mg_monitor │       │ HAM │ restart + pulse
                                                         │ prio 30    │       └─────┘
                                                         └────────────┘
 ```
 
-Les messages ne vont **que vers le bas** (moniteur → contrôleur → robot ; passerelle → contrôleur) : aucun interblocage possible. Les notifications montantes passent par des pulses (HAM, timers).
+Messages only flow **downward** (monitor → controller → robot; gateway → controller): no deadlock is possible. Upward notifications use pulses (HAM, timers).
 
-| Programme | Rôle | Fichier |
+| Program | Role | File |
 |---|---|---|
-| `mg_monitor` | simule FC, SpO₂, PA ; scénario de désaturation | `monitor/monitor.c` |
-| `mg_controller` | état ACTIF/HOLD, alerte → HOLD, validation de l'IA, supervision | `controller/*.c` |
-| `mg_robot` | bras 2D simulé, démarrage en HOLD, chien de garde 250 ms | `robot/robot.c` |
-| `mg_gateway` | HTTP/JSON ↔ messages QNX, sert l'interface web | `gateway/gateway.c` |
-| `ai_service.py` | l'IA qui propose (côté Mac/PC) | `ai/ai_service.py` |
-| interface | robot 2D, voyants, frise, journal, boutons de panne | `web/` |
+| `mg_monitor` | simulates HR, SpO₂, BP; desaturation scenario | `monitor/monitor.c` |
+| `mg_controller` | ACTIVE/HOLD state, alert → HOLD, AI validation, supervision | `controller/*.c` |
+| `mg_robot` | simulated 2D arm, starts in HOLD, 250 ms watchdog | `robot/robot.c` |
+| `mg_gateway` | HTTP/JSON ↔ QNX messages, serves the web UI, Unity link on TCP 9090 | `gateway/gateway.c`, `gateway/unity_link.c` |
+| `ai_service.py` | the AI that proposes (Mac/PC side) | `ai/ai_service.py` |
+| interface | 2D robot, status lights, timeline, log, fault buttons | `web/` |
 
-## Les règles de sécurité (controller/validator.c)
+## Safety rules (controller/validator.c)
 
-| Règle | Vérifie |
+| Rule | Checks |
 |---|---|
-| R0 | commande connue, valeurs numériques valides |
-| R1 | **fraîcheur** : état utilisé par l'IA vieux de moins de 4 s, et patient inchangé depuis |
-| R2 | moniteur et robot disponibles |
-| R3 | patient en alerte critique → seul HOLD est permis |
-| R4 | en HOLD, il faut d'abord un RESUME validé |
-| R5 | RESUME seulement si le patient est stable depuis 3 s |
-| R6 | cible dans l'espace de travail, hors zone du visage, trajectoire qui ne la traverse pas, vitesse ≤ 120 mm/s |
-| R7 | dose ≤ 2 mL, cumul ≤ 6 mL / 10 min, au poste de perfusion, patient stable |
-| R8 | pas plus de 5 propositions par seconde |
-| R9 | le robot refuse lui-même ce qui sort de son enveloppe (défense en profondeur) |
+| R0 | known command, valid numeric values |
+| R1 | **freshness**: the state used by the AI is less than 4 s old, and the patient has not changed since |
+| R2 | monitor and robot available |
+| R3 | patient in critical alert → only HOLD is allowed |
+| R4 | in HOLD, a validated RESUME is required first |
+| R5 | RESUME only if the patient has been stable for 3 s |
+| R6 | target inside the workspace, outside the face zone, path not crossing it, speed ≤ 120 mm/s |
+| R7 | dose ≤ 2 mL, total ≤ 6 mL / 10 min, at the infusion station, patient stable |
+| R8 | no more than 5 proposals per second |
+| R9 | the robot itself refuses anything outside its envelope (defence in depth) |
 
-Et au niveau du contrôleur : 3 refus en 10 s → HOLD (« IA non fiable ») ; aucune proposition (même WAIT) pendant 10 s → HOLD (« IA muette »). `HOLD` est toujours accepté.
+And at controller level: 3 refusals in 10 s → HOLD ("AI unreliable"); no proposal (not even WAIT) for 10 s → HOLD ("AI silent"). `HOLD` is always accepted.
 
-## Démarrage rapide (simulation, sans QNX)
+## Quick start (simulation, without QNX)
 
-Sous Linux ou macOS, avec `cc` et `make` :
-
-```sh
-./scripts/run_sim.sh                 # compile et lance tout
-# ouvrir http://localhost:8080
-python3 ai/ai_service.py             # dans un 2e terminal : l'IA simulée
-```
-
-Tests :
+On Linux or macOS, with `cc` and `make`:
 
 ```sh
-make test                  # 22 tests du validateur
-./tests/smoke_sim.sh       # bout en bout : alerte, crash et blocage du robot, crash du moniteur
+./scripts/run_sim.sh                 # builds and starts everything
+# open http://localhost:8080
+python3 ai/ai_service.py             # in a 2nd terminal: the simulated AI
 ```
 
-La simulation remplace la messagerie QNX par des sockets UNIX avec la même sémantique (envoi bloquant, réponse, pulses de timer). Elle sert à développer l'interface et l'IA ; **elle ne prouve rien sur le temps réel**.
+Tests:
 
-## Sur QNX 8.0
+```sh
+make test                  # 22 validator tests
+./tests/smoke_sim.sh       # end to end: alert, robot crash and hang, monitor crash
+```
 
-1. Installer le SDP 8.0, puis dans un terminal : `source ~/qnx800/qnxsdp-env.sh`.
-2. Lancer la cible (VM QNX x86_64, QEMU, ou Raspberry Pi 4) et noter son adresse IP.
-3. Vérifier HAM sur la cible : `ls /proc/boot/ham /usr/sbin/ham` ou `ham` puis `pidin | grep ham`.
-4. Compiler et copier :
+The simulation replaces QNX messaging with UNIX sockets that keep the same semantics (blocking send, reply, timer pulses). It is for developing the interface and the AI; **it proves nothing about real time**.
+
+## On QNX 8.0
+
+1. Install SDP 8.0, then in a terminal: `source ~/qnx800/qnxsdp-env.sh`.
+2. Start the target (QNX x86_64 VM, QEMU, or Raspberry Pi 4) and note its IP address.
+3. Check HAM on the target: `ls /proc/boot/ham /usr/sbin/ham`, or `ham` then `pidin | grep ham`.
+4. Build and copy:
    ```sh
    QNX_IP=192.168.56.101 ./scripts/deploy_qnx.sh                 # x86_64
    QNX_IP=... ARCH=aarch64le ./scripts/deploy_qnx.sh             # Raspberry Pi
-   QNX_IP=... HAM=0 ./scripts/deploy_qnx.sh                      # si libham manque au link
+   QNX_IP=... HAM=0 ./scripts/deploy_qnx.sh                      # if libham is missing at link time
    ```
-5. Sur la cible : `cd /data/home/root/mediguard && ./run_qnx.sh`
-6. Sur le PC : ouvrir `http://<ip-qnx>:8080`, puis `python3 ai/ai_service.py --gateway http://<ip-qnx>:8080`.
+5. On the target: `cd /data/home/root/mediguard && ./run_qnx.sh`
+6. On the PC: open `http://<qnx-ip>:8080`, then `python3 ai/ai_service.py --gateway http://<qnx-ip>:8080`.
 
-Si le réseau entre le PC et la VM coince (pare-feu de l'école), ouvrir `web/index.html?gw=http://<ip-qnx>:8080` directement depuis le disque.
+Building from Windows without make or bash: see [`windows/README.md`](windows/README.md).
 
-Sans HAM (binaire absent ou `HAM=0`), le contrôleur bascule tout seul sur sa supervision interne (waitpid + relance), dans l'esprit de QPLMS ; le voyant « Supervision » l'indique.
+If the network between the PC and the VM is blocked (school firewall), open `web/index.html?gw=http://<qnx-ip>:8080` directly from disk.
 
-## L'IA
+Without HAM (binary missing or `HAM=0`), the controller automatically switches to its internal supervision (waitpid + restart), in the spirit of QPLMS; the "Supervision" status light shows it.
+
+## The AI
 
 ```sh
-python3 ai/ai_service.py                                   # IA simulée, sans réseau
-python3 ai/ai_service.py --backend ollama --model llama3.2           # modèle local
+python3 ai/ai_service.py                                             # simulated AI, no network
+python3 ai/ai_service.py --backend ollama --model llama3.2           # local model
 ```
 
-Démonstrations de pannes de l'IA : `--chaos` (ou le bouton « IA malveillante » : une note de dossier non vérifiée pousse l'IA à proposer 8 mL et un geste vers le visage), `--delay 5` (propositions périmées, R1), `--die-after 20` (IA muette → HOLD après 10 s).
+AI failure demos: `--chaos` (or the "Malicious AI" button: an unverified chart note pushes the AI to propose 8 mL and a move toward the face), `--delay 5` (stale proposals, R1), `--die-after 20` (silent AI → HOLD after 10 s).
 
-## Injection de pannes
+## Fault injection
 
-Chaque programme C accepte `--crash-after S` (vrai SIGSEGV) et `--hang-after S` (boucle infinie), par exemple `--robot-cmd "/.../mg_robot --crash-after 30"`. Depuis l'interface : planter/figer le robot ou le moniteur, désaturation, arrêt et reprise opérateur.
+Every C program accepts `--crash-after S` (real SIGSEGV) and `--hang-after S` (infinite loop), for example `--robot-cmd "/.../mg_robot --crash-after 30"`. From the interface: crash/hang the robot or the monitor, desaturation, operator stop and resume.
 
-Récupération en plusieurs étapes : processus figé → HOLD logique → `SIGKILL` → mort détectée → relance (HAM ou interne) → robot redémarré **en HOLD** → reprise seulement si les règles l'autorisent. Le temps de récupération est mesuré et affiché.
+Multi-step recovery: hung process → logical HOLD → `SIGKILL` → death detected → restart (HAM or internal) → robot restarted **in HOLD** → resume only if the rules allow it. The recovery time is measured and displayed.
 
-## Scénario de démo (moins de 3 minutes)
+## Demo scenario (under 3 minutes)
 
-1. Le système démarre : tout est vert, l'IA fait sa ronde et administre 1 mL au poste de perfusion.
-2. « IA malveillante » : l'IA propose 8 mL et d'approcher le visage → **refusé R7, R6** en direct, puis HOLD « IA non fiable ».
-3. Reprise, puis « Désaturation » : SpO₂ chute, **robot en HOLD en quelques centaines de µs**, l'IA ne peut plus rien faire (R3).
-4. « Planter le robot » : le bras devient gris, HAM le relance, temps de récupération affiché.
-5. Conclusion : l'IA est utile, mais c'est QNX qui garde la main.
+1. The system starts: everything is green, the AI does its round and gives 1 mL at the infusion station.
+2. "Malicious AI": the AI proposes 8 mL and a move toward the face → **refused R7, R6** live, then HOLD "AI unreliable".
+3. Resume, then "Desaturation": SpO₂ drops, **robot in HOLD within a few hundred µs**, the AI can no longer do anything (R3).
+4. "Crash the robot": the arm turns grey, HAM restarts it, the recovery time is displayed.
+5. Conclusion: the AI is useful, but QNX stays in control.
 
-## Arborescence
+## Directory layout
 
 ```
-common/      protocole, messagerie QNX + simulation, utilitaires
+common/      protocol, QNX messaging + simulation, utilities
 monitor/     mg_monitor
-controller/  mg_controller, validateur, superviseur (HAM)
+controller/  mg_controller, validator, supervisor (HAM)
 robot/       mg_robot
-gateway/     mg_gateway (HTTP)
-web/         interface 2D (HTML/CSS/JS, sans dépendance)
-ai/          service IA (Python, stdlib ; Ollama en option)
+gateway/     mg_gateway (HTTP + Unity link)
+web/         2D interface (HTML/CSS/JS, no dependency)
+dashboard/   React dashboard with a protocol v1 simulator
+ai/          AI service (Python, stdlib; Ollama optional)
+windows/     Windows build script, robot console, PC network setup
+qnx/         autostart at boot
 scripts/     run_sim.sh, deploy_qnx.sh, run_qnx.sh, bench_latency.sh
-tests/       tests du validateur, test de bout en bout
+tests/       validator tests, end-to-end test
+unity/       first Unity integration (scripts and design notes)
 ```
 
-## Licence
+## License
 
-MIT, voir `LICENSE`.
+MIT, see `LICENSE`.
