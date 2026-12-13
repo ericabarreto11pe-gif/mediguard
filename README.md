@@ -11,6 +11,12 @@
 > robot within a bounded time as soon as something goes wrong: lost link, dropped box, obstacle,
 > frozen sensor, wrong patient, crashed process.
 
+![MediGuard digital twin: the robot hands a medication over at the bedside](docs/unity-bedside-handover.jpg)
+
+| Picking the medication in the pharmacy | Scanning the patient's wristband before the handover |
+|:---:|:---:|
+| ![Robot picking a medication box in the pharmacy cabinet](docs/unity-pharmacy-pick.jpg) | ![Gripper camera: wristband scan before handing over the medication](docs/unity-gripper-wristband.jpg) |
+
 ---
 
 ## Contents
