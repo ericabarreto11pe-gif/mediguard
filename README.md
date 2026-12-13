@@ -11,11 +11,11 @@
 > robot within a bounded time as soon as something goes wrong: lost link, dropped box, obstacle,
 > frozen sensor, wrong patient, crashed process.
 
-![MediGuard digital twin: the robot hands a medication over at the bedside](docs/unity-bedside-handover.jpg)
+![MediGuard digital twin connected to QNX: the robot hands a medication over at the bedside after QNX validated the mission](docs/unity-handover-qnx-connected.jpg)
 
-| Picking the medication in the pharmacy | Scanning the patient's wristband before the handover |
+| QNX stops the robot: a person walks into its path (rule O1) | Controlled recovery at 30 % speed after QNX checks S1–S6 |
 |:---:|:---:|
-| ![Robot picking a medication box in the pharmacy cabinet](docs/unity-pharmacy-pick.jpg) | ![Gripper camera: wristband scan before handing over the medication](docs/unity-gripper-wristband.jpg) |
+| ![QNX decision SAFE STOP: obstacle in the path, detected from the robot telemetry](docs/unity-obstacle-safe-stop.jpg) | ![QNX controlled recovery at 30 % speed after an obstacle](docs/unity-controlled-recovery.jpg) |
 
 ---
 
@@ -218,6 +218,10 @@ Open `http://192.168.56.101:8080/console.html` on the PC, or `http://<PC-IP>:808
 (this needs port 8080 forwarded like 9090 in step 4; the page is `qnx/web/console.html`, copied to the VM in step 2):
 emergency stop (Space), mission (M), resume (R), abort & return (A), re-secure (G),
 fault injection, live status and the QNX event log.
+
+| QNX `ACTIVE`, mission in progress | Operator emergency stop: QNX latches `SAFE_HOLD` (rule OP1) |
+|:---:|:---:|
+| ![Robot console: QNX ACTIVE, mission delivered, robot returning](docs/console-active-mission.jpg) | ![Robot console: QNX SAFE HOLD after an operator stop, Safe Recovery procedure](docs/console-safe-hold.jpg) |
 
 ### 5.8 Without QNX (simulation only)
 
