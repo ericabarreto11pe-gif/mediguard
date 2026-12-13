@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MediGuard - Robot Control Console</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e6edf3; --muted:#8b98a9;
+    --green:#238653; --green-h:#2ea567; --red:#c62828; --red-h:#e53935; --amber:#b7791f; --blue:#2f6fb3; --violet:#5b4a8c;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+
+  /* ---------- Top bar ---------- */
+  header { display:flex; align-items:center; gap:18px; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header h1 span { color:var(--muted); font-weight:400; }
+  .chips { display:flex; gap:10px; margin-left:auto; flex-wrap:wrap; }
+  .chip { display:flex; align-items:center; gap:8px; background:var(--panel2); border:1px solid var(--line); border-radius:20px; padding:5px 12px; font-size:13px; }
+  .chip small { color:var(--muted); }
+  .dot { width:10px; height:10px; border-radius:50%; background:#555; }
+  .dot.ok { background:#3fb950; box-shadow:0 0 6px #3fb950; }
+  .dot.warn { background:#d29922; box-shadow:0 0 6px #d29922; }
+  .dot.bad { background:#f85149; box-shadow:0 0 6px #f85149; }
+
+  /* ---------- Layout ---------- */
+  main { display:grid; grid-template-columns:340px 1fr; gap:16px; padding:16px 20px; max-width:1400px; margin:auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .panel + .panel { margin-top:16px; }
+  .panel h2 { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; font-weight:600; }
+
+  /* ---------- Buttons ---------- */
+  button { font:inherit; color:#fff; border:0; border-radius:8px; cursor:pointer; padding:11px 12px; background:var(--blue); width:100%;
+           display:flex; align-items:center; justify-content:space-between; gap:8px; transition:filter .1s, transform .05s; }
+  button:hover:not(:disabled) { filter:brightness(1.18); }
+  button:active:not(:disabled) { transform:scale(.98); }
+  button:disabled { opacity:.35; cursor:not-allowed; }
+  button kbd { font:11px Consolas, monospace; background:rgba(0,0,0,.3); border-radius:4px; padding:2px 6px; color:#cfd8e3; }
+  .estop { background:var(--red); font-size:22px; font-weight:800; letter-spacing:.04em; padding:22px 14px; justify-content:center; flex-direction:column;
+           border:3px solid #ff8a80; box-shadow:0 0 0 0 rgba(229,57,53,.6); }
+  .estop:hover { background:var(--red-h); }
+  .estop kbd { margin-top:4px; }
+  .primary { background:var(--green); font-size:17px; font-weight:600; padding:15px 14px; }
+  .primary:hover:not(:disabled) { background:var(--green-h); }
+  .btn-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .resume.attention { background:var(--amber); animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { filter:brightness(1.35); } }
+  .fault { background:var(--violet); font-size:14px; justify-content:center; }
+  .fault.clear { background:#3a4558; }
+  .toggle { display:flex; align-items:center; gap:10px; margin-top:12px; font-size:13px; color:var(--muted); cursor:pointer; user-select:none; }
+  .toggle input { width:18px; height:18px; accent-color:var(--green); }
+  .hint { font-size:12px; color:var(--muted); margin:8px 0 0; }
+
+  /* ---------- Status tiles ---------- */
+  .tiles { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
+  @media (max-width:1200px) { .tiles { grid-template-columns:repeat(2, 1fr); } }
+  .tile { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; border-left:4px solid #3a4558; }
+  .tile label { display:block; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .tile b { display:block; font-size:19px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile.ok { border-left-color:#3fb950; } .tile.warn { border-left-color:#d29922; } .tile.bad { border-left-color:#f85149; }
+  .banner { margin-top:10px; padding:10px 14px; border-radius:8px; background:#3b1d1f; border:1px solid #8e2a2c; color:#ffb4ab; font-size:14px; display:none; }
+
+  /* ---------- Mission stepper ---------- */
+  .steps { display:flex; gap:6px; margin-top:12px; }
+  .step { flex:1; text-align:center; font-size:12px; padding:8px 4px; border-radius:6px; background:var(--panel2); color:var(--muted); border:1px solid var(--line); }
+  .step.done { background:#17392a; color:#7ee2a8; border-color:#23633f; }
+  .step.now { background:var(--green); color:#fff; border-color:var(--green-h); font-weight:600; }
+
+  /* ---------- Map + log ---------- */
+  .split { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:1200px) { .split { grid-template-columns:1fr; } }
+  canvas { width:100%; height:300px; background:#0a0e14; border-radius:8px; display:block; }
+  #log { height:300px; overflow:auto; font:12px Consolas, monospace; background:#0a0e14; border-radius:8px; padding:8px 10px; }
+  #log div { padding:2px 0; border-bottom:1px solid #141a22; }
+  #log .t { color:#5c6b7e; margin-right:6px; }
+  .c-ok { color:#7ee2a8; } .c-bad { color:#ff8a80; } .c-qnx { color:#9fb1c7; } .c-fault { color:#c7b8ff; } .c-sys { color:#79c0ff; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>MediGuard <span>· Robot Control Console</span></h1>
+  <div class="chips">
+    <div class="chip"><span class="dot" id="d-gw"></span>QNX gateway <small id="gw"></small></div>
+    <div class="chip"><span class="dot" id="d-unity"></span>Unity robot link</div>
+    <div class="chip"><span class="dot" id="d-ctrl"></span>Controller <b id="h-ctrl">—</b></div>
+  </div>
+</header>
+
+<main>
+  <!-- ================= LEFT: controls ================= -->
+  <aside>
+    <div class="panel">
+      <button class="estop" id="b-stop" onclick="send('HOLD')">■ EMERGENCY STOP<kbd>Space</kbd></button>
+    </div>
+
+    <div class="panel">
+      <h2>Mission</h2>
+      <button class="primary" id="b-mission" onclick="send('MISSION')">▶ Launch mission <kbd>M</kbd></button>
+      <div class="btn-grid">
+        <button class="resume" id="b-resume" onclick="send('RESUME')">⟳ Resume <kbd>R</kbd></button>
+        <button id="b-abort" onclick="send('ABORT_RETURN')">↩ Abort &amp; return <kbd>A</kbd></button>
+      </div>
+      <button id="b-resecure" style="margin-top:8px" onclick="send('RESECURE')">✋ Payload re-secured by staff <kbd>G</kbd></button>
+      <label class="toggle"><input type="checkbox" id="auto"> Auto-resume after Wi-Fi watchdog freezes (only while QNX is ACTIVE)</label>
+      <p class="hint">Every command goes through the QNX safety controller. QNX may refuse it: the reason is shown in the event log.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Fault injection</h2>
+      <div class="btn-grid">
+        <button class="fault" onclick="fault('OBSTACLE')">Obstacle</button>
+        <button class="fault" onclick="fault('PACKAGE_DROP')">Package drop</button>
+        <button class="fault" onclick="fault('PACKAGE_UNSTABLE')">Unstable package</button>
+        <button class="fault" onclick="fault('SENSOR_FREEZE')">Sensor freeze</button>
+      </div>
+      <button class="fault clear" style="margin-top:8px" onclick="fault('ALL', false)">Clear all faults</button>
+    </div>
+  </aside>
+
+  <!-- ================= RIGHT: status ================= -->
+  <section>
+    <div class="panel">
+      <h2>Live status</h2>
+      <div class="tiles">
+        <div class="tile" id="t-ctrl"><label>QNX controller</label><b id="s-ctrl">—</b></div>
+        <div class="tile" id="t-mode"><label>Robot mode</label><b id="s-mode">—</b></div>
+        <div class="tile" id="t-pay"><label>Payload</label><b id="s-pay">—</b></div>
+        <div class="tile"><label>Position (x, y) m</label><b id="s-pos">—</b></div>
+      </div>
+      <div class="banner" id="banner"></div>
+
+      <div class="steps" id="steps"></div>
+      <p class="hint" id="s-mis">No active mission.</p>
+    </div>
+
+    <div class="split">
+      <div class="panel">
+        <h2>Robot trajectory (top view)</h2>
+        <canvas id="map"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Event log</h2>
+        <div id="log"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const GW = new URLSearchParams(location.search).get("gw") || "http://192.168.56.101:8080";
+const $ = id => document.getElementById(id);
+$("gw").textContent = GW.replace(/^https?:\/\//, "");
+
+const STEPS = [
+  ["VALIDATED", "Validated"], ["LOADING", "Loading"], ["IN_TRANSIT", "In transit"],
+  ["ARRIVED", "At bedside"], ["DELIVERED", "Delivered"], ["COMPLETED", "Back home"],
+];
+$("steps").innerHTML = STEPS.map(s => `<div class="step" data-k="${s[0]}">${s[1]}</div>`).join("");
+
+const trail = [];
+let state = {}, lastEvt = 0, lastAutoResume = 0;
+
+function log(msg, cls = "") {
+  const d = document.createElement("div");
+  d.className = cls;
+  d.innerHTML = `<span class="t">${new Date().toLocaleTimeString("en-GB")}</span>`;
+  d.append(msg);
+  $("log").prepend(d);
+  while ($("log").children.length > 300) $("log").lastChild.remove();
+}
+
+async function post(body) {
+  // text/plain = "simple" request, no CORS preflight needed
+  const r = await fetch(GW + "/api/unity", { method:"POST", headers:{ "Content-Type":"text/plain" }, body:JSON.stringify(body) });
+  return r.json();
+}
+const LABEL = { MISSION:"Launch mission", RESUME:"Resume", HOLD:"EMERGENCY STOP", ABORT_RETURN:"Abort & return", RESECURE:"Payload re-secured" };
+async function send(op) {
+  try {
+    const v = await post({ op });
+    log(`${LABEL[op] || op} → ${v.accepted ? "sent to QNX" : "refused"}${v.reason && !v.accepted ? ": " + v.reason : ""}`, v.accepted ? "c-ok" : "c-bad");
+  } catch (e) { log(`${LABEL[op] || op}: QNX gateway unreachable`, "c-bad"); }
+}
+async function fault(name, active = true) {
+  try {
+    const v = await post({ op:"FAULT", fault:name, active });
+    log(active ? `Fault injected: ${name}` : "All faults cleared", v.accepted ? "c-fault" : "c-bad");
+  } catch (e) { log("Fault: QNX gateway unreachable", "c-bad"); }
+}
+
+function setTile(id, text, level) {
+  $("s-" + id).textContent = text;
+  const t = $("t-" + id); if (t) t.className = "tile " + (level || "");
+}
+function setDot(id, level) { $(id).className = "dot " + (level || ""); }
+
+async function poll() {
+  let s;
+  try { s = await (await fetch(GW + "/api/state", { cache:"no-store" })).json(); }
+  catch (e) {
+    setDot("d-gw", "bad"); setDot("d-unity", ""); setDot("d-ctrl", ""); $("h-ctrl").textContent = "—";
+    updateButtons(false, {}); return;
+  }
+  setDot("d-gw", "ok");
+  const u = state = s.unity || {};
+  const linked = !!u.connected;
+  const ctrlLvl = u.state === "ACTIVE" ? "ok" : (u.state === "RECOVERY" || u.state === "WARNING") ? "warn" : "bad";
+  setDot("d-unity", linked ? "ok" : "bad");
+  setDot("d-ctrl", ctrlLvl); $("h-ctrl").textContent = u.state || "—";
+
+  setTile("ctrl", u.state || "—", ctrlLvl);
+  const frozen = u.mode === "HOLD" || u.mode === "PAUSED";
+  setTile("mode", linked ? (u.mode || "—") : "OFFLINE", !linked ? "bad" : frozen ? "bad" : u.mode === "IDLE" ? "" : "ok");
+  setTile("pay", u.payload || "—", u.payload === "SECURED" || u.payload === "NONE" ? "" : u.payload ? "warn" : "");
+  $("s-pos").textContent = linked ? `${(+u.x).toFixed(2)}, ${(+u.y).toFixed(2)}` : "—";
+
+  const b = $("banner");
+  if (!linked) { b.style.display = "block"; b.textContent = "Unity is not connected to QNX: start Play in Unity on the Mac (host = Windows PC IP, port 9090)."; }
+  else if (u.rule) { b.style.display = "block"; b.textContent = `QNX hold — rule ${u.rule}: ${u.reason}`; }
+  else b.style.display = "none";
+
+  // Mission stepper
+  const idx = STEPS.findIndex(x => x[0] === u.mission_status);
+  document.querySelectorAll(".step").forEach((el, i) => el.className = "step" + (idx < 0 ? "" : i < idx ? " done" : i === idx ? (u.mission_status === "COMPLETED" ? " done" : " now") : ""));
+  $("s-mis").textContent = u.mission ? `Mission ${u.mission} — ${u.mission_status || "pending"}` : "No active mission.";
+
+  if (linked) { const p = [+u.x, +u.y], l = trail[trail.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) trail.push(p); if (trail.length > 600) trail.shift(); }
+  draw(u);
+
+  (s.events || []).forEach(e => { if (e.seq > lastEvt) { lastEvt = e.seq; log(`[QNX ${e.src}] ${e.msg}`, "c-qnx"); } });
+
+  updateButtons(linked, u);
+
+  // Auto-resume: only when QNX itself is ACTIVE and the robot froze on the Unity local watchdog
+  if ($("auto").checked && linked && u.state === "ACTIVE" && u.mode === "HOLD" && Date.now() - lastAutoResume > 1500) {
+    lastAutoResume = Date.now();
+    log("Auto-resume (Wi-Fi watchdog freeze)", "c-sys");
+    send("RESUME");
+  }
+}
+
+function updateButtons(linked, u) {
+  const busy = u.mission && !["COMPLETED", "ABORTED", ""].includes(u.mission_status || "");
+  $("b-mission").disabled = !linked || u.state !== "ACTIVE" || busy;
+  $("b-resume").disabled = !linked;
+  $("b-abort").disabled = !linked;
+  $("b-resecure").disabled = !linked;
+  $("b-stop").disabled = !linked;
+  $("b-resume").classList.toggle("attention", linked && (u.state === "SAFE_HOLD" || u.mode === "HOLD" || u.mode === "PAUSED"));
+}
+
+function draw(u) {
+  const c = $("map"), r = c.getBoundingClientRect();
+  c.width = r.width * devicePixelRatio; c.height = r.height * devicePixelRatio;
+  const g = c.getContext("2d"); g.scale(devicePixelRatio, devicePixelRatio);
+  const W = r.width, H = r.height;
+  g.clearRect(0, 0, W, H);
+  if (!trail.length) { g.fillStyle = "#5c6b7e"; g.font = "14px Segoe UI"; g.fillText("Waiting for robot telemetry…", 16, 28); return; }
+  const xs = trail.map(p => p[0]), ys = trail.map(p => p[1]);
+  const minX = Math.min(...xs) - 3, maxX = Math.max(...xs) + 3, minY = Math.min(...ys) - 3, maxY = Math.max(...ys) + 3;
+  const k = Math.min(W / (maxX - minX), H / (maxY - minY));
+  const ox = (W - (maxX - minX) * k) / 2, oy = (H - (maxY - minY) * k) / 2;
+  const X = x => ox + (x - minX) * k, Y = y => H - oy - (y - minY) * k;
+  // grid (1 m)
+  g.strokeStyle = "#151c26"; g.lineWidth = 1;
+  for (let x = Math.ceil(minX); x <= maxX; x++) { g.beginPath(); g.moveTo(X(x), 0); g.lineTo(X(x), H); g.stroke(); }
+  for (let y = Math.ceil(minY); y <= maxY; y++) { g.beginPath(); g.moveTo(0, Y(y)); g.lineTo(W, Y(y)); g.stroke(); }
+  // trail
+  g.strokeStyle = "#2f6fb3"; g.lineWidth = 3; g.lineJoin = "round"; g.beginPath();
+  trail.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  // start + robot
+  const s0 = trail[0], p = trail[trail.length - 1];
+  g.fillStyle = "#8b98a9"; g.beginPath(); g.arc(X(s0[0]), Y(s0[1]), 4, 0, 7); g.fill();
+  const frozen = u.mode === "HOLD" || u.mode === "PAUSED";
+  g.fillStyle = !u.connected ? "#555" : frozen ? "#f85149" : "#3fb950";
+  g.beginPath(); g.arc(X(p[0]), Y(p[1]), 9, 0, 7); g.fill();
+  g.fillStyle = "#e6edf3"; g.font = "bold 12px Segoe UI"; g.fillText(frozen ? "STOPPED" : (u.mode || ""), X(p[0]) + 14, Y(p[1]) + 4);
+}
+
+// Keyboard shortcuts
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); send("HOLD"); }
+  else if (k === "m" && !$("b-mission").disabled) send("MISSION");
+  else if (k === "r") send("RESUME");
+  else if (k === "a") send("ABORT_RETURN");
+  else if (k === "g") send("RESECURE");
+});
+
+setInterval(poll, 500);
+poll();
+log("Console ready. QNX gateway: " + GW, "c-sys");
+</script>
+</body>
+</html>

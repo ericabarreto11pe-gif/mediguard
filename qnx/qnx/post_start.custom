@@ -1,0 +1,7 @@
+# local/snippets/post_start.custom (QNX IDE image project)
+# Commands executed from post_startup.sh at the end of system startup.
+
+# MediGuard : demarrage automatique (controleur + passerelle Unity :9090)
+if [ -x /data/home/root/mediguard/run_qnx.sh ]; then
+    /data/home/root/mediguard/run_qnx.sh --no-ham > /tmp/mediguard.log 2>&1 < /dev/null &
+fi
