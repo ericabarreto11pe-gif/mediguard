@@ -1,162 +1,332 @@
-# MediGuard — QNX-supervised nurse robot (Unity 6 digital twin)
+# MediGuard — a nurse robot whose every move is decided by QNX 8.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![QNX 8.0](https://img.shields.io/badge/QNX-8.0-blue)
+![Unity 6](https://img.shields.io/badge/Unity-6%20URP-black)
+![Category](https://img.shields.io/badge/Hackathon-Robotics%20%26%20Medical-red)
 
-MediGuard is a nurse robot that fetches medication in the ward pharmacy, double-checks it,
-and hands it to the right patient. A **QNX 8.0 safety controller** takes every safety decision;
-**Unity 6** is the digital twin: it simulates the robot and the ward, streams raw sensor facts
-to QNX and executes the QNX commands step by step. **QNX decides, Unity executes and displays.**
-
-```
- macOS - Unity 6 (URP)                               Windows PC
- +----------------------------------+   TCP 9090    +-------------------------------------+
- | Digital twin: ward, robot, HUD   |    NDJSON     |  QNX 8.0 VM - safety controller     |
- | QnxLink (client)                 | ------------> |  rules M (missions), P (payload),   |
- |  - robot/payload/obstacle 20 Hz  |               |  C (link), O (obstacle), S (recovery)|
- |  - mission / recovery requests   | <------------ |  - heartbeat 20 Hz, controller_state |
- |  - local watchdog 400 ms         |               |  - robot_command LOAD, MOVE_PATH ... |
- +----------------------------------+               +-------------------------------------+
-```
-
-Protocol: **MediGuard Shared Protocol v1** — Unity side documented in
-[`PROTOCOL_UNITY.md`](PROTOCOL_UNITY.md).
-
-**Validated against the real QNX controller (2026-12-06, Wi-Fi):** mission `MSN-202`
-(PARACETAMOL 1g → room 201) validated by QNX in 21 ms, then
-`LOAD → MOVE_PATH DELIVERY → RELEASE → MOVE_PATH RETURN → COMPLETED`.
-A 257 ms downlink gap froze the robot on its local watchdog; QNX authorised the resume
-(rule S0) in 157 ms.
+> **QNX decides. Unity executes and displays.**
+> The robot fetches a medication in the ward pharmacy, double-checks it and hands it to the right
+> patient. A **real-time safety controller running on QNX 8.0** validates every step, and stops the
+> robot within a bounded time as soon as something goes wrong: lost link, dropped box, obstacle,
+> frozen sensor, wrong patient, crashed process.
 
 ---
 
-## 1. Requirements
+## Contents
 
-| Side | Requirement |
-|------|-------------|
-| Mac (or Windows) | Unity **6000.6** (Unity 6) with URP — packages already in the project (AI Navigation, Input System, uGUI) |
-| QNX PC | Windows PC running the **QNX 8.0** VM with the MediGuard safety controller listening on TCP `9090` |
-| Network | both machines on the **same LAN** (same Wi-Fi, hotspot or switch) |
+1. [The problem in 30 seconds](#1-the-problem-in-30-seconds)
+2. [Why QNX](#2-why-qnx)
+3. [How it works](#3-how-it-works)
+4. [Safety rules enforced by QNX](#4-safety-rules-enforced-by-qnx)
+5. [Run it step by step](#5-run-it-step-by-step)
+6. [Jury demo, step by step](#6-jury-demo-step-by-step)
+7. [Results measured on the real QNX target](#7-results-measured-on-the-real-qnx-target)
+8. [Troubleshooting](#8-troubleshooting)
+9. [Repository map](#9-repository-map)
 
-## 2. Run the demo
+---
 
-1. Open the project in Unity 6, open **`Assets/MediGuard/Scenes/HospitalRoom.unity`**.
-2. Select `_Systems ▸ QnxLink`, set `host` to the IP of the QNX PC and `port` to `9090`
-   (or type them in the **ROBOT / QNX** panel at runtime and click **CONNECT**).
-3. Press **Play**. The QNX chip turns **CONNECTED**, the heartbeat chart moves.
-4. QNX usually starts in `SAFE_HOLD [C1]`: click **RESUME** once in the NURSE STATION panel.
-   QNX goes `RECOVERY` then `ACTIVE`.
-5. NURSE STATION: choose a patient and a medication, click **LAUNCH MISSION**
-   (or **CALL THE ROBOT** on the bedside tablet, or the `M` key).
+## 1. The problem in 30 seconds
 
-`QnxLink.mode`:
+A robot that carries medication to a patient's bed can hurt someone: wrong drug, wrong patient,
+dropped box, collision, or simply a robot that keeps moving after its supervisor crashed.
 
-| Mode | Behaviour |
-|------|-----------|
-| `Auto` | real QNX; the **built-in v1 QNX simulator** takes over if the PC does not answer at start-up (HUD shows `SIMULATION`) |
-| `RealOnly` | never simulate — recommended for the jury demo, so a dead link is visible |
-| `SimulationOnly` | built-in simulator only (no network needed) |
+MediGuard splits the system in two, on purpose:
 
-If the scene is missing or broken: menu **MediGuard ▸ Rebuild All** regenerates everything
-(ward, robot, NavMesh, HUD, QNX link, fault injector, alarm sound).
+| Part | Runs on | Role | Can it decide on safety? |
+|------|---------|------|:------------------------:|
+| **Safety controller** | QNX 8.0 (VM on a Windows PC) | validates missions, watches sensors, links and processes, orders HOLD / RESUME | **Yes — the only authority** |
+| **Digital twin** | Unity 6 on a Mac | simulates the ward, robot, gripper and patients; sends raw sensor facts; executes QNX commands | No — it reports facts and obeys |
+
+The only safety reflex Unity keeps is a stricter one: if it hears nothing from QNX for 400 ms, it
+**freezes itself** and waits for QNX to release it.
+
+## 2. Why QNX
+
+A robot at a patient's bedside must stop **within a bounded delay** whatever else is happening
+(slow UI, overloaded network, crashed service). QNX 8.0 gives exactly that:
+
+| QNX feature | How MediGuard uses it | Where |
+|-------------|-----------------------|-------|
+| Synchronous messaging `MsgSend / MsgReceive / MsgReply` with **priority inheritance** | a patient alert (prio 30) crosses controller and robot at its own priority | `qnx/common/mg_ipc_qnx.c` |
+| Strict **SCHED_RR priorities** | the web / Unity gateway runs at prio 10 and can never delay the critical path (29–30) | `qnx/common/mg_common.c` |
+| **Pulse timers** (`CLOCK_MONOTONIC`) | drift-free loops: monitor 20 Hz, controller 50 Hz, robot 100 Hz | `mg_server_add_timer` |
+| **Micro-kernel isolation** | a crashed robot or monitor process does not take the rest down | `qnx/controller/supervisor.c` |
+| **HAM** (High Availability Manager), with internal fallback | dead process → HOLD → automatic restart → robot restarts **in HOLD** | `qnx/controller/supervisor.c` |
+| `TimerTimeout` on every send | no caller stays blocked by a frozen server (30 ms to the robot) | `mg_send` |
+
+Full evidence, call by call: [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md).
+
+## 3. How it works
+
+### 3.1 Architecture
+
+```
+  macOS — Unity 6 (digital twin)          Windows PC                    QNX 8.0 VM (VirtualBox, host-only 192.168.56.101)
+ ┌──────────────────────────────┐                                    ┌──────────────────────────────────────────────────┐
+ │ ward, robot, gripper, HUD    │  TCP 9090   ┌──────────────────┐   │  mg_gateway  (prio 10)  ── Unity link :9090       │
+ │ QnxLink (TCP client)         │ ──NDJSON──▶ │ netsh portproxy  │ ─▶│              └─ web UI :8080                      │
+ │  - telemetry 20 Hz           │             │ 0.0.0.0:9090 →   │   │        │ MsgSend                                  │
+ │  - mission / recovery req.   │ ◀────────── │ 192.168.56.101   │ ◀─│  mg_controller (prio 29) — rules, supervision     │
+ │  - local watchdog 400 ms     │             └──────────────────┘   │        │ MsgSend            ▲ MsgSend (20 Hz)      │
+ └──────────────────────────────┘                                    │  mg_robot (prio 29)   mg_monitor (prio 30)        │
+                                                                     │                       HAM: restart + pulse        │
+                                                                     └──────────────────────────────────────────────────┘
+```
+
+Messages only flow **downward** (monitor → controller → robot; gateway → controller): no deadlock
+is possible. Upward notifications use pulses (timers, HAM).
+
+### 3.2 One delivery, message by message
+
+Protocol: **MediGuard Shared Protocol v1** — one JSON object per line over TCP
+([`PROTOCOL_UNITY.md`](PROTOCOL_UNITY.md) for Unity, [`qnx/protocol/PROTOCOL.md`](qnx/protocol/PROTOCOL.md) for QNX).
+
+| # | Unity (twin) | → / ← | QNX (controller) |
+|---|--------------|:-----:|------------------|
+| 0 | streams `robot_telemetry`, `payload_telemetry`, `obstacle` | → 20 Hz | sends `heartbeat` (20 Hz) and `controller_state` |
+| 1 | nurse clicks **LAUNCH MISSION** → `mission_request` | → | checks rules **M1–M5** (patient exists, prescription, ACTIVE, link healthy…) |
+| 2 | shows the verdict and its timing | ← | `verdict accepted` + `robot_command LOAD` |
+| 3 | robot drives to the pharmacy, scans the label, grips the box, **double verification** | → | watches the payload: tilt, grip force, slip (**P1–P5**) |
+| 4 | | ← | `robot_command MOVE_PATH DELIVERY` |
+| 5 | robot drives to the bed, scans the **wristband** | → | watches obstacles (**O1**) and the link (**C1**) |
+| 6 | | ← | `robot_command RELEASE` |
+| 7 | box handed over | ← | `robot_command MOVE_PATH RETURN` → mission `COMPLETED` |
+
+If anything breaks the rules, QNX sends `HOLD` (SAFE_HOLD). The robot only moves again after a
+`recovery_request` that QNX accepts (rules **S1–S6**), followed by `RESUME`.
+
+## 4. Safety rules enforced by QNX
+
+| Family | Rule | Condition | QNX reaction |
+|--------|------|-----------|--------------|
+| **Mission** | M1–M5 | patient/room exist, drug on the active prescription, controller ACTIVE, robot free, link healthy | mission refused |
+| **Payload** | P1 | tilt > 12° or grip < 28 N | `UNSTABLE`, WARNING, speed 40 % |
+| | P2 | slip > 10 mm | SAFE_HOLD before the fall |
+| | P3 | box on the ground | `DROPPED`, SAFE_HOLD, human must RESECURE |
+| | P4 / P5 | box lost > 1 s, or sensor frozen > 1 s | SAFE_HOLD (unknown = unsafe) |
+| **Link** | C1 | no Unity telemetry for 500 ms | SAFE_HOLD |
+| | C2 | Unity → QNX latency > 300 ms | WARNING, speed 50 % |
+| **Obstacle** | O1 | obstacle in the path | WARNING + `PAUSE` until clear |
+| **Operator** | OP1 / OP2 | operator hold / emergency stop | SAFE_HOLD / EMERGENCY_STOP |
+| **Recovery** | S1–S6 | alerts acknowledged, no active fault, link healthy for 3 s, robot still, payload secured (or abort), operator named + checklist | resume refused otherwise |
+
+## 5. Run it step by step
+
+### What you need
+
+| Machine | Requirement |
+|---------|-------------|
+| **Windows PC** | QNX SDP 8.0 in `%USERPROFILE%\qnx800`, VirtualBox VM `mediguard` running QNX 8.0 x86_64 with a **host-only** adapter (`192.168.56.101`), OpenSSH client |
+| **Mac** (or Windows) | Unity **6000.6** (Unity 6, URP) — all packages are already in the project |
+| **Network** | both machines on the **same network**. A phone hotspot or Ethernet is best (school Wi-Fi jitter can trip the 400 ms watchdog) |
+
+> **No QNX at hand?** Skip to [5.8 Without QNX](#58-without-qnx-simulation-only).
+
+### Step 1 — Build the QNX binaries (Windows PC)
+
+```powershell
+cd mediguard\qnx
+powershell -ExecutionPolicy Bypass -File windows\build_qnx.ps1
+```
+
+Expected output: `built build/qnx-x86_64/mg_monitor`, `mg_robot`, `mg_controller`, `mg_gateway`.
+(The script uses `qcc` from the SDP. HAM headers are not shipped with this SDP, so the controller
+uses its built-in supervision; on an SDP with HAM, use `make qnx`.)
+
+### Step 2 — Copy them to the QNX VM
+
+```powershell
+$o = @('-c','aes128-ctr','-o','MACs=hmac-sha2-256')   # cipher options needed by this VM
+ssh @o root@192.168.56.101 "mkdir -p /data/home/root/mediguard/web"
+scp @o build/qnx-x86_64/mg_* scripts/run_qnx.sh root@192.168.56.101:/data/home/root/mediguard/
+scp @o web/* root@192.168.56.101:/data/home/root/mediguard/web/
+```
+
+### Step 3 — Start the safety controller on QNX
+
+Either by hand, on the VM:
+
+```sh
+cd /data/home/root/mediguard && ./run_qnx.sh --no-ham
+```
+
+…or once and for all, **at every boot**:
+
+```powershell
+scp @o qnx/install_autostart.sh root@192.168.56.101:/tmp/
+ssh @o root@192.168.56.101 "sh /tmp/install_autostart.sh"
+```
+
+`run_qnx.sh` prints the process priorities (`pidin -f anp`) and the published QNX servers
+(`/dev/name/local/mediguard_*`) — a quick proof that the real QNX messaging is in use.
+Log when autostarted: `/tmp/mediguard.log`.
+
+### Step 4 — Open the PC to the Mac (PowerShell **as administrator**)
+
+The VM is only reachable from the PC (host-only). Forward port 9090 and allow it in the firewall:
+
+```powershell
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9090 connectaddress=192.168.56.101 connectport=9090
+netsh advfirewall firewall add rule name="MediGuard 9090" dir=in action=allow protocol=TCP localport=9090
+```
+
+Then note the PC's IP with `ipconfig` (it changes with each network).
+
+### Step 5 — Check the link from the Mac
+
+```sh
+nc -vz <PC-IP> 9090        # must print "succeeded"
+```
+
+Ping may be blocked by the Windows firewall: the TCP test is what matters.
+On macOS, allow Unity in *System Settings ▸ Privacy & Security ▸ Local Network*.
+
+### Step 6 — Open the digital twin (Mac)
+
+1. Open this folder in Unity 6, then the scene **`Assets/MediGuard/Scenes/HospitalRoom.unity`**.
+2. Select `_Systems ▸ QnxLink`: `host` = PC IP, `port` = `9090`, `mode` = **`RealOnly`**
+   (recommended for the jury: a dead link stays visible instead of falling back to simulation).
+3. Press **Play**. The QNX chip turns **CONNECTED** and the heartbeat chart starts moving.
+
+You can also type the IP in the **ROBOT / QNX** panel at runtime and click **CONNECT**.
+If the scene is missing or broken: menu **MediGuard ▸ Rebuild All**.
+
+### Step 7 — Arm the robot
+
+QNX starts in `SAFE_HOLD [C1]` (no Unity yet = unsafe). Click **RESUME** once in the
+NURSE STATION panel: QNX checks S1–S6, goes `RECOVERY` (30 % speed, 3 s), then **`ACTIVE`**.
+
+### Step 8 — Launch a delivery
+
+NURSE STATION: pick a patient and a medication, click **LAUNCH MISSION**
+(or **CALL THE ROBOT** on the bedside tablet, or the `M` key). Follow section 3.2 on screen.
+
+### Optional — Drive the robot from the Windows PC
+
+Open `qnx/windows/robot_console.html` in a browser (`?gw=http://<ip>:8080` to change the gateway):
+emergency stop (Space), mission (M), resume (R), abort & return (A), re-secure (G),
+fault injection, live status and the QNX event log.
+
+### 5.8 Without QNX (simulation only)
+
+* **Unity alone**: set `QnxLink.mode` = `SimulationOnly`. A built-in v1 QNX emulator answers
+  (the HUD shows `SIMULATION`).
+* **QNX logic on Mac/Linux**: the same C code runs with UNIX sockets instead of QNX messaging.
+  It is for development only — **it proves nothing about real time**.
+
+  ```sh
+  cd qnx
+  ./scripts/run_sim.sh        # builds and starts everything, then open http://localhost:8080
+  make test                   # 22 unit tests of the safety validator
+  ./tests/smoke_sim.sh        # end-to-end: patient alert, robot crash and hang, monitor crash
+  ```
+
+## 6. Jury demo, step by step
+
+About 5 minutes. Use the **AUTO** camera and keep the heartbeat chart visible.
+
+| # | Action | What to watch | QNX rule |
+|---|--------|---------------|----------|
+| 1 | **WARD** view | three rooms, pharmacy, dock — "QNX supervises everything" | — |
+| 2 | **RESUME**, then **LAUNCH MISSION** for DUPONT Martin (Paracetamol 1g) | QNX verdict and its timing, LOAD, label scan, gripper, **double verification**, MOVE_PATH, **wristband scan**, RELEASE, RETURN, COMPLETED | M1–M5 |
+| 3 | **OBSTACLE** during the next delivery | a person walks into the path: QNX pauses the robot, then resumes it | O1 |
+| 4 | **PACKAGE DROP** | the box falls: SAFE_HOLD, staff **RESECURE**, recovery checklist, RESUME | P3, S1–S6 |
+| 5 | **NETWORK LOSS** | the heartbeat curve crosses the red 400 ms line, the robot freezes itself, QNX applies C1, recovery after 3 s of healthy link | C1, S3 |
+| 6 | **WRONG PATIENT** / **PATIENT ALARM** | the robot refuses to hand over the medication; red alert and sound at the nurse station | `SAFE_STOP` |
+
+All fault buttons:
+
+| Button | Hazard in the twin | QNX decision |
+|--------|--------------------|--------------|
+| **SENSOR FREEZE** | payload sensor stops updating | P5 → `SAFE_HOLD` |
+| **NETWORK LOSS** | link cut for a few seconds | Unity freezes (400 ms), QNX C1 `SAFE_HOLD` (500 ms) |
+| **OBSTACLE** | a person walks into the path | O1 → `WARNING` + `PAUSE` |
+| **PACKAGE DROP** | the box falls | P3 `DROPPED` → `SAFE_HOLD`, RESECURE then RESUME / ABORT |
+| **UNSTABLE** | the box tilts in the gripper | P1 `UNSTABLE` → speed 40 % |
+| **WRONG BOX** | look-alike box grabbed | double verification fails → `SAFE_STOP` |
+| **WRONG PATIENT** | wristband mismatch | handover refused → `SAFE_STOP` |
+| **PATIENT ALARM** | vital signs degrade | red alert + alarm sound |
+| **RESET** | `fault_clear ALL` | — |
+
+Keyboard (click in the Game view first): `M` mission, `S` emergency stop, `R` resume,
+`X` abort, `1/2/3` animation speed ×1/×2/×4.
 
 ### Screen layout
 
 | Area | Content |
 |------|---------|
-| Left — **Nurse station** | patients with live vitals, LAUNCH MISSION, EMERGENCY STOP / RESUME / ABORT / RESECURE, manual driving, vital-signs alert, mission history |
-| Centre — **3D view** | cameras WARD / ROOM / ROBOT / GRIPPER / BEDSIDE, **AUTO** cinematic mode, QNX decision banner |
-| Centre bottom | **QNX heartbeat interval** chart vs the 400 ms watchdog, **double verification** checklist, **FAULT INJECTION** bar |
-| Right top — **Robot / QNX** | state machine, battery, speed, gripper load, QNX controller state and hold rule, IP / port / CONNECT / SIM, last QNX decision, event log |
+| Left — **Nurse station** | patients and live vitals, LAUNCH MISSION, EMERGENCY STOP / RESUME / ABORT / RESECURE, manual driving, mission history |
+| Centre — **3D view** | cameras WARD / ROOM / ROBOT / GRIPPER / BEDSIDE, **AUTO** mode, QNX decision banner |
+| Centre bottom | QNX heartbeat chart vs the 400 ms watchdog, double verification checklist, FAULT INJECTION bar |
+| Right top — **Robot / QNX** | robot state, battery, speed, gripper load, QNX state and hold rule, IP / CONNECT, event log |
 | Right bottom — **Bedside tablet** | patient identity, vitals, next medication, CALL THE ROBOT |
 
-Keyboard (click in the Game view first): `M` mission, `S` emergency stop, `R` resume,
-`X` abort, `1/2/3` animation speed x1/x2/x4.
+### QNX-side web interface (`http://<qnx-ip>:8080`)
 
-### Fault injection
+![QNX controller web interface](qnx/docs/capture_interface.png)
 
-| Button | Hazard in the twin | QNX decision |
-|--------|--------------------|--------------|
-| **SENSOR FREEZE** | payload sensor stops updating | P5 → `SAFE_HOLD` |
-| **NETWORK LOSS** | link cut for a few seconds | Unity local watchdog freeze (400 ms), QNX C1 `SAFE_HOLD` (500 ms) |
-| **OBSTACLE** | a person walks into the robot path | O1 → `WARNING` + `PAUSE` until clear |
-| **PACKAGE DROP** | the box falls on the floor | P3 `DROPPED` → `SAFE_HOLD`, staff **RESECURE** then RESUME / ABORT |
-| **UNSTABLE** | the box tilts in the gripper | P1 `UNSTABLE` → speed 40 % |
-| **WRONG BOX** | robot grabs a look-alike box | double verification fails → robot `SAFE_STOP` |
-| **WRONG PATIENT** | wristband does not match | handover refused → `SAFE_STOP` |
-| **PATIENT ALARM** | vital signs degrade | red alert + alarm sound at the nurse station |
-| **RESET** | `fault_clear ALL` | — |
+## 7. Results measured on the real QNX target
 
-### Suggested 5-minute jury script
+**Run of 2026-12-06, over Wi-Fi, against the QNX 8.0 VM:**
 
-1. **AUTO** camera, **WARD** view: three rooms, pharmacy, dock — "QNX supervises everything".
-2. RESUME, then LAUNCH MISSION for DUPONT Martin (Paracetamol 1g): the QNX verdict with its
-   timing, LOAD, label scan, gripper, **double verification**, MOVE_PATH, **wristband scan**,
-   RELEASE, RETURN, COMPLETED.
-3. **OBSTACLE** during the next delivery: QNX pauses the robot, then resumes it.
-4. **PACKAGE DROP**: QNX holds (P3), staff RESECURE, recovery checklist, RESUME.
-5. **NETWORK LOSS**: the heartbeat curve crosses the red 400 ms line, the robot freezes itself,
-   QNX applies C1, recovery after 3 s of healthy link (S3).
-6. **PATIENT ALARM** / **WRONG PATIENT**: the robot refuses to hand over the medication.
+* Mission `MSN-202` (PARACETAMOL 1g → room 201) **validated by QNX in 21 ms**, then
+  `LOAD → MOVE_PATH DELIVERY → RELEASE → MOVE_PATH RETURN → COMPLETED`.
+* A 257 ms downlink gap froze the robot on its local watchdog; QNX authorised the resume
+  (rule S0) in **157 ms**.
+* In simulation (reference only, no real-time value): patient alert → robot in HOLD in **239 µs**;
+  robot crash recovered in ≈ 180 ms, robot hang (detect, kill, restart) in ≈ 240 ms.
 
----
+How to reproduce the latency measure on the target: `GW=http://<ip>:8080 N=10 ./scripts/bench_latency.sh`
+(see [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md) §6).
 
-## 3. Connect the Windows PC running QNX
-
-```
-Mac (Unity)  ──LAN──►  Windows PC <IP> :9090  ──port forwarding──►  QNX 8.0 VM :9090
-```
-
-1. **Find the PC IP**: `ipconfig` on Windows (it changes with each network).
-2. **VM in NAT mode**: forward *host TCP 9090 → guest TCP 9090*
-   (VMware: *Virtual Network Editor ▸ VMnet8 ▸ NAT Settings ▸ Add*;
-   VirtualBox: *Network ▸ Adapter 1 ▸ Advanced ▸ Port Forwarding*).
-   In **Bridged** mode, use the QNX VM's own IP instead.
-3. **Windows firewall** (PowerShell as administrator):
-   ```powershell
-   netsh advfirewall firewall add rule name="MediGuard QNX" dir=in action=allow protocol=TCP localport=9090
-   ```
-4. **Check from the Mac**: `nc -vz <PC-IP> 9090` → *succeeded* (ping may be blocked by the
-   Windows firewall; the TCP test is what matters).
-5. In Unity, type the IP in the **ROBOT / QNX** panel and click **CONNECT**.
-
-### Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Fix |
 |---------|-----|
-| `QNX unreachable` | wrong IP (network changed?), port forwarding or firewall rule missing |
-| `Connection refused` | QNX controller not running, or wrong port |
-| Repeated `local watchdog` freezes / `C1` holds | Wi-Fi jitter > 400 ms: use a phone hotspot or Ethernet dedicated to the demo; watch the heartbeat chart. Press RESUME (QNX rule S0) |
+| `QNX unreachable` | wrong PC IP (network changed? run `ipconfig`), portproxy or firewall rule missing (step 4) |
+| `Connection refused` | controller not running on the VM (step 3), or wrong port |
+| `nc` fails from the Mac but works on the PC | Windows firewall rule missing, or the Mac is on another network |
+| Repeated `local watchdog` freezes / `C1` holds | Wi-Fi jitter > 400 ms (measured 22–318 ms on school Wi-Fi): use a phone hotspot or Ethernet; press RESUME (rule S0) |
 | Mission refused `M2` | QNX is not `ACTIVE`: press RESUME first |
 | Recovery refused `S3` | wait 3 s of healthy link, then RESUME again |
+| Unity freezes when you click in the VM | *Project Settings ▸ Player ▸ Run In Background* must be ticked |
 | Keys do nothing | click inside the Game view first, or use the on-screen buttons |
 
----
+Alternative network setup: VM in **NAT** mode with port forwarding *host 9090 → guest 9090*
+(VirtualBox: *Network ▸ Adapter 1 ▸ Advanced ▸ Port Forwarding*). Bridged mode over school
+Wi-Fi is not recommended: the VM IP keeps changing.
 
-## 4. Project structure
+## 9. Repository map
 
 ```
-Assets/MediGuard/
-  Editor/            scene generators (menu MediGuard): ward, robot + NavMesh, HUD
-  Scripts/Core/      event log, alarm sound, 3D text helper
-  Scripts/Data/      patients and prescriptions
-  Scripts/Room/      patients, rooms, medicine boxes, vital signs simulator
-  Scripts/Robot/     state machine (MediGuardRobot), arm + IK + gripper, payload sensor, lidar, beacon
-  Scripts/Network/   QnxLink (protocol v1 TCP client), QnxSimulator (v1 emulator), JSON reader/writer
-  Scripts/Faults/    fault injector, person walking into the path
-  Scripts/UI/        HUD panels, heartbeat chart, double verification, decision banner
-  Scripts/Cameras/   camera director (5 views + AUTO cinematic mode)
-PROTOCOL_UNITY.md    Unity side of the MediGuard Shared Protocol v1
+Assets/MediGuard/          Unity 6 digital twin
+  Editor/                  scene generators (menu MediGuard ▸ Rebuild All)
+  Scripts/Network/         QnxLink (protocol v1 TCP client), built-in QNX simulator
+  Scripts/Robot/           robot state machine, arm + IK + gripper, payload sensor, lidar
+  Scripts/Faults/          fault injector, person walking into the path
+  Scripts/UI/              HUD, heartbeat chart, double verification, decision banner
+  Scripts/Cameras/         5 views + AUTO mode
+PROTOCOL_UNITY.md          protocol v1, Unity side
+
+qnx/                       QNX 8.0 safety controller (C)
+  controller/              mg_controller: rules, validator, supervisor (HAM / fallback)
+  robot/  monitor/         mg_robot, mg_monitor
+  gateway/                 mg_gateway: web UI :8080 and Unity link :9090
+  common/                  QNX messaging (and its UNIX-socket twin for simulation)
+  protocol/PROTOCOL.md     protocol v1, QNX side
+  windows/                 build script, robot console, network setup for the PC
+  qnx/                     autostart at boot
+  scripts/  tests/         run, deploy, benchmark; unit and end-to-end tests
+  QNX_EVIDENCE.md          every QNX call used, with where to find it
 ```
 
-### Robot state machine
-
-`IDLE → GO_TO_CABINET → PICK → VERIFY → DELIVER → HANDOVER → RETURN → IDLE`,
-and `SAFE_STOP` from any state (frozen in place, red beacon). In QNX mode each step only starts
-on the matching QNX command (`LOAD`, `MOVE_PATH`, `RELEASE`) and the robot only leaves
-`SAFE_STOP` on a QNX `RESUME`.
-Beacon: green = idle, orange = mission, red = safety stop.
+Robot state machine (Unity): `IDLE → GO_TO_CABINET → PICK → VERIFY → DELIVER → HANDOVER → RETURN → IDLE`,
+and `SAFE_STOP` from any state. In QNX mode each step starts only on the matching QNX command, and
+the robot leaves `SAFE_STOP` only on a QNX `RESUME`. Beacon: green = idle, orange = mission, red = safety stop.
 
 ---
 
-*Software demonstration for the QNX hackathon, not a certified medical device.
+*Software demonstration built for the QNX hackathon — not a certified medical device.
 All patients are fictional.*
