@@ -14,7 +14,7 @@ namespace MediGuard.UI
     public class LatencyChart : MaskableGraphic
     {
         public const float MinMs = 1f, MaxMs = 2000f;
-        public float limitMs = 250f;
+        public float limitMs => QnxLinkState.WatchdogMs;
 
         private const int N = 150;
         private readonly float[] _v = new float[N];
@@ -135,10 +135,11 @@ namespace MediGuard.UI
             curve.gameObject.AddComponent<CanvasRenderer>();   // not added automatically for custom Graphics
             _chart = curve.gameObject.AddComponent<LatencyChart>();
             _chart.raycastTarget = false;
-            foreach (float ms in new[] { 1f, 10f, 100f, 250f })
+            float wd = QnxLinkState.WatchdogMs;
+            foreach (float ms in new[] { 1f, 10f, 100f, wd })
             {
-                var l = UIFactory.Label(chartCard.transform, ms >= 250 ? "250 watchdog" : $"{ms:0}", 10,
-                                        ms >= 250 ? Pal.Red : Pal.Muted, TextAnchor.MiddleRight);
+                var l = UIFactory.Label(chartCard.transform, ms >= wd ? $"{wd:0} watchdog" : $"{ms:0}", 10,
+                                        ms >= wd ? Pal.Red : Pal.Muted, TextAnchor.MiddleRight);
                 var lr = l.rectTransform;
                 // position the label at the height of the grid line, left of the plot
                 lr.anchorMin = lr.anchorMax = new Vector2(0f, 0f);

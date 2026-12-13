@@ -14,7 +14,7 @@ to QNX and executes the QNX commands step by step. **QNX decides, Unity executes
  | QnxLink (client)                 | ------------> |  rules M (missions), P (payload),   |
  |  - robot/payload/obstacle 20 Hz  |               |  C (link), O (obstacle), S (recovery)|
  |  - mission / recovery requests   | <------------ |  - heartbeat 20 Hz, controller_state |
- |  - local watchdog 250 ms         |               |  - robot_command LOAD, MOVE_PATH ... |
+ |  - local watchdog 400 ms         |               |  - robot_command LOAD, MOVE_PATH ... |
  +----------------------------------+               +-------------------------------------+
 ```
 
@@ -65,7 +65,7 @@ If the scene is missing or broken: menu **MediGuard ▸ Rebuild All** regenerate
 |------|---------|
 | Left — **Nurse station** | patients with live vitals, LAUNCH MISSION, EMERGENCY STOP / RESUME / ABORT / RESECURE, manual driving, vital-signs alert, mission history |
 | Centre — **3D view** | cameras WARD / ROOM / ROBOT / GRIPPER / BEDSIDE, **AUTO** cinematic mode, QNX decision banner |
-| Centre bottom | **QNX heartbeat interval** chart vs the 250 ms watchdog, **double verification** checklist, **FAULT INJECTION** bar |
+| Centre bottom | **QNX heartbeat interval** chart vs the 400 ms watchdog, **double verification** checklist, **FAULT INJECTION** bar |
 | Right top — **Robot / QNX** | state machine, battery, speed, gripper load, QNX controller state and hold rule, IP / port / CONNECT / SIM, last QNX decision, event log |
 | Right bottom — **Bedside tablet** | patient identity, vitals, next medication, CALL THE ROBOT |
 
@@ -77,7 +77,7 @@ Keyboard (click in the Game view first): `M` mission, `S` emergency stop, `R` re
 | Button | Hazard in the twin | QNX decision |
 |--------|--------------------|--------------|
 | **SENSOR FREEZE** | payload sensor stops updating | P5 → `SAFE_HOLD` |
-| **NETWORK LOSS** | link cut for a few seconds | Unity local watchdog freeze (250 ms), QNX C1 `SAFE_HOLD` (500 ms) |
+| **NETWORK LOSS** | link cut for a few seconds | Unity local watchdog freeze (400 ms), QNX C1 `SAFE_HOLD` (500 ms) |
 | **OBSTACLE** | a person walks into the robot path | O1 → `WARNING` + `PAUSE` until clear |
 | **PACKAGE DROP** | the box falls on the floor | P3 `DROPPED` → `SAFE_HOLD`, staff **RESECURE** then RESUME / ABORT |
 | **UNSTABLE** | the box tilts in the gripper | P1 `UNSTABLE` → speed 40 % |
@@ -94,7 +94,7 @@ Keyboard (click in the Game view first): `M` mission, `S` emergency stop, `R` re
    RELEASE, RETURN, COMPLETED.
 3. **OBSTACLE** during the next delivery: QNX pauses the robot, then resumes it.
 4. **PACKAGE DROP**: QNX holds (P3), staff RESECURE, recovery checklist, RESUME.
-5. **NETWORK LOSS**: the heartbeat curve crosses the red 250 ms line, the robot freezes itself,
+5. **NETWORK LOSS**: the heartbeat curve crosses the red 400 ms line, the robot freezes itself,
    QNX applies C1, recovery after 3 s of healthy link (S3).
 6. **PATIENT ALARM** / **WRONG PATIENT**: the robot refuses to hand over the medication.
 
@@ -125,7 +125,7 @@ Mac (Unity)  ──LAN──►  Windows PC <IP> :9090  ──port forwarding─
 |---------|-----|
 | `QNX unreachable` | wrong IP (network changed?), port forwarding or firewall rule missing |
 | `Connection refused` | QNX controller not running, or wrong port |
-| Repeated `local watchdog` freezes / `C1` holds | Wi-Fi jitter > 250 ms: use a phone hotspot or Ethernet dedicated to the demo; watch the heartbeat chart. Press RESUME (QNX rule S0) |
+| Repeated `local watchdog` freezes / `C1` holds | Wi-Fi jitter > 400 ms: use a phone hotspot or Ethernet dedicated to the demo; watch the heartbeat chart. Press RESUME (QNX rule S0) |
 | Mission refused `M2` | QNX is not `ACTIVE`: press RESUME first |
 | Recovery refused `S3` | wait 3 s of healthy link, then RESUME again |
 | Keys do nothing | click inside the Game view first, or use the on-screen buttons |

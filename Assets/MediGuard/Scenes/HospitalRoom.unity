@@ -4061,13 +4061,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c9b0ecffe79e740e39ec371fe1cada16, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MediGuard.Network.QnxLink
-  host: 10.228.190.155
+  host: 10.73.111.155
   port: 9090
   mode: 1
   connectOnStart: 1
   operatorName: Unity nurse station
   telemetryPeriodMs: 100
-  localWatchdogMs: 250
+  localWatchdogMs: 400
   connectTimeoutMs: 1500
   reconnectDelaySeconds: 2
   roomMap:

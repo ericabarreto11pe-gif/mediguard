@@ -93,7 +93,7 @@ namespace MediGuard.UI
             UIFactory.Size(sim, -1, 46, 0);
 
             _ctrl = KeyValue(qnx, "QNX controller", "-", 12);
-            _latency = KeyValue(qnx, "Heartbeat interval (watchdog 250 ms)", "-", 12);
+            _latency = KeyValue(qnx, $"Heartbeat interval (watchdog {QnxLinkState.WatchdogMs:0} ms)", "-", 12);
             var latHolder = UIFactory.Rect("LatencyBar", qnx);
             UIFactory.Size(latHolder, 8);
             UIFactory.VLayout(latHolder, 0, 0, 0, 0, 0);

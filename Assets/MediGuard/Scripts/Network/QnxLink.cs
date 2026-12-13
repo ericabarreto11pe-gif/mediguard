@@ -35,7 +35,7 @@ namespace MediGuard.Network
     ///                  mission_update, event, alert, fault_apply
     ///
     /// QNX is the only safety authority: Unity executes the commands step by step and reports raw
-    /// sensor facts. Local watchdog: no QNX heartbeat for 250 ms -> the robot freezes itself and
+    /// sensor facts. Local watchdog: no QNX heartbeat for 400 ms -> the robot freezes itself and
     /// only a QNX RESUME (after a recovery_request) releases it.
     /// </summary>
     public class QnxLink : MonoBehaviour
@@ -43,7 +43,7 @@ namespace MediGuard.Network
         public static QnxLink Instance { get; private set; }
 
         /// <summary>Windows PC hosting the QNX VM (port 9090 forwarded to the QNX gateway).</summary>
-        public const string DefaultHost = "10.228.190.155";
+        public const string DefaultHost = "10.73.111.155";
         public const int DefaultPort = 9090;
 
         [Header("QNX gateway (Windows PC running the QNX VM)")]
@@ -56,8 +56,8 @@ namespace MediGuard.Network
 
         [Header("Timing (ms)")]
         public int telemetryPeriodMs = 50;
-        [Tooltip("Unity freezes itself if no QNX heartbeat arrives for this long (protocol: 250 ms).")]
-        public int localWatchdogMs = 250;
+        [Tooltip("Unity freezes itself if no QNX heartbeat arrives for this long (400 ms: below QNX C1 500 ms, tolerant of Wi-Fi jitter).")]
+        public int localWatchdogMs = 400;
         public int connectTimeoutMs = 1500;
         public float reconnectDelaySeconds = 1f;
 
@@ -330,7 +330,7 @@ namespace MediGuard.Network
             }
         }
 
-        /// <summary>No QNX heartbeat for 250 ms: freeze locally (stricter than QNX's own 500 ms C1).</summary>
+        /// <summary>No QNX heartbeat for localWatchdogMs (400 ms): freeze locally (stricter than QNX's own 500 ms C1).</summary>
         private void CheckLocalWatchdog()
         {
             if (!_everHeard || _lastHeartbeat < 0f) return;
@@ -728,8 +728,14 @@ namespace MediGuard.Network
             if (held)
                 link.SendRequest(V1("recovery_request").Str("decision", "ABORT_RETURN").Bool("confirmed", true)
                                      .Str("comment", $"Abort and return requested by {source}"), "recovery_request");
-            else if (Robot && Robot.CurrentMission != null)
-                link.SendRequest(V1("mission_cancel").Str("mission_id", Robot.CurrentMission.missionId), "mission_cancel");
+            else
+            {
+                // Fall back to the mission QNX reports: after a Unity restart QNX may still hold one.
+                string missionId = Robot && Robot.CurrentMission != null
+                    ? Robot.CurrentMission.missionId : QnxLinkState.ActiveMissionId;
+                if (!string.IsNullOrEmpty(missionId))
+                    link.SendRequest(V1("mission_cancel").Str("mission_id", missionId), "mission_cancel");
+            }
             EventLog.Log(source, held ? "Recovery request (ABORT_RETURN) sent to QNX." : "Mission cancel sent to QNX.");
         }
 

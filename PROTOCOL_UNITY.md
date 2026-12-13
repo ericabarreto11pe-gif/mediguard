@@ -8,12 +8,12 @@ the digital twin**. Principle: **QNX decides, Unity executes and reports raw fac
 | Item | Value |
 |------|-------|
 | Transport | TCP, Unity is the **client**, the QNX gateway is the **server** |
-| Default endpoint | `10.228.190.155:9090` (Windows PC hosting the QNX VM, port forwarded to the VM) |
+| Default endpoint | `10.73.111.155:9090` (Windows PC hosting the QNX VM, port forwarded to the VM) |
 | Framing | one JSON object per line (NDJSON), UTF-8, `\n` terminated, max 16 KiB |
 | Envelope | `v:1`, `type`, `src:"unity"`, `t_ms` (epoch ms), `id` on requests |
 | Unity telemetry | `robot_telemetry` + `payload_telemetry` + `obstacle` every **50 ms** (20 Hz) |
 | QNX heartbeat | 20 Hz |
-| Unity local watchdog | no message from QNX for **250 ms** ⇒ the robot freezes itself (`local_watchdog: true`) |
+| Unity local watchdog | no message from QNX for **400 ms** ⇒ the robot freezes itself (`local_watchdog: true`); kept below the QNX C1 limit (500 ms) and above typical Wi-Fi heartbeat jitter |
 | QNX watchdog (C1) | no Unity telemetry for **500 ms** ⇒ QNX `SAFE_HOLD` |
 | Reconnect | every 1 s |
 
@@ -149,7 +149,7 @@ The bedside position is sent as `target_x/target_y` and the dock as `home_x/home
 | HUD button | Protocol | Expected QNX decision |
 |------------|----------|-----------------------|
 | SENSOR FREEZE | `fault_inject SENSOR_FREEZE` → `fault_apply` | P5: `sensor_seq` frozen > 1 s ⇒ SAFE_HOLD |
-| NETWORK LOSS | `fault_inject COMM_LOSS` + local link cut | Unity watchdog freeze (250 ms), QNX C1 SAFE_HOLD (500 ms) |
+| NETWORK LOSS | `fault_inject COMM_LOSS` + local link cut | Unity watchdog freeze (400 ms), QNX C1 SAFE_HOLD (500 ms) |
 | OBSTACLE | `fault_inject OBSTACLE`, person walks into the path | O1: WARNING + `PAUSE` until the path is clear |
 | PACKAGE DROP | box falls (`attached:false`, `on_ground:true`) | P3: `DROPPED` ⇒ SAFE_HOLD, human intervention (RESECURE) |
 | UNSTABLE | tilt / low grip force | P1: `UNSTABLE`, WARNING, speed 40 % |

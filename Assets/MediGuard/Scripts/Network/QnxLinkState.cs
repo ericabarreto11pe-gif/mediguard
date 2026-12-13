@@ -18,13 +18,13 @@ namespace MediGuard.Network
     public static class QnxLinkState
     {
         public static QnxMode Mode = QnxMode.Offline;
-        public static string Host = "10.228.190.155";
+        public static string Host = "10.73.111.155";
         public static int Port = 9090;
 
         /// <summary>Last measured round-trip latency Unity -> QNX -> Unity (ms).</summary>
         public static float LatencyMs;
         /// <summary>Unity local watchdog: no QNX heartbeat for this long freezes the robot (ms).</summary>
-        public static float WatchdogMs = 250f;
+        public static float WatchdogMs = 400f;
 
         public static long HeartbeatsSent;
         public static long HeartbeatsReceived;
