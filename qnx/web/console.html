@@ -150,7 +150,10 @@
 </main>
 
 <script>
-const GW = new URLSearchParams(location.search).get("gw") || "http://192.168.56.101:8080";
+// Served by the QNX gateway (http://<ip>:8080/console.html): talk to that same server.
+// Opened as a local file: default to the QNX VM, or pass ?gw=http://<ip>:8080
+const GW = new URLSearchParams(location.search).get("gw") ||
+           (location.protocol.startsWith("http") ? location.origin : "http://192.168.56.101:8080");
 const $ = id => document.getElementById(id);
 $("gw").textContent = GW.replace(/^https?:\/\//, "");
 

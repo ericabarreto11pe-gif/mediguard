@@ -4,7 +4,7 @@ Setup used for the hackathon demo:
 
 ```
 Mac (Unity 6 digital twin) --Wi-Fi--> Windows PC :9090 --portproxy--> QNX 8.0 VM 192.168.56.101 :9090
-                                      Windows PC (browser) ---------> QNX VM :8080 (robot_console.html)
+                                      Windows PC (browser) ---------> QNX VM :8080 (/console.html)
 ```
 
 ## 1. Build the QNX binaries on Windows
@@ -44,6 +44,9 @@ This appends a `run_qnx.sh --no-ham` launch to `/system/etc/startup/post_startup
 ```powershell
 netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9090 connectaddress=192.168.56.101 connectport=9090
 netsh advfirewall firewall add rule name="MediGuard 9090" dir=in action=allow protocol=TCP localport=9090
+# optional: web UI and robot console from the Mac (http://<PC-IP>:8080/console.html)
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8080 connectaddress=192.168.56.101 connectport=8080
+netsh advfirewall firewall add rule name="MediGuard 8080" dir=in action=allow protocol=TCP localport=8080
 ```
 
 In Unity on the Mac: host = Windows PC Wi-Fi IP (`ipconfig`), port `9090`, mode `RealOnly`.
@@ -53,7 +56,9 @@ Keep the VM on host-only: bridged mode over school Wi-Fi is unreliable and chang
 
 ## 5. Control the robot from the PC
 
-Open `windows/robot_console.html` in a browser (`?gw=http://<ip>:8080` to change the gateway).
+Open `http://192.168.56.101:8080/console.html` (served by the QNX gateway from `web/console.html`).
+From the Mac, use `http://<PC-IP>:8080/console.html` once port 8080 is forwarded (see step 4).
+The file also works opened from disk: add `?gw=http://<ip>:8080`.
 Emergency stop (Space), mission (M), resume (R), abort & return (A), re-secure (G), fault injection,
 live status, mission progress, trajectory and QNX event log.
 

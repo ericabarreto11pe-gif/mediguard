@@ -176,6 +176,9 @@ The VM is only reachable from the PC (host-only). Forward port 9090 and allow it
 ```powershell
 netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9090 connectaddress=192.168.56.101 connectport=9090
 netsh advfirewall firewall add rule name="MediGuard 9090" dir=in action=allow protocol=TCP localport=9090
+# optional: QNX web UI and robot console reachable from the Mac (http://<PC-IP>:8080/console.html)
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8080 connectaddress=192.168.56.101 connectport=8080
+netsh advfirewall firewall add rule name="MediGuard 8080" dir=in action=allow protocol=TCP localport=8080
 ```
 
 Then note the PC's IP with `ipconfig` (it changes with each network).
@@ -211,7 +214,8 @@ NURSE STATION: pick a patient and a medication, click **LAUNCH MISSION**
 
 ### Optional — Drive the robot from the Windows PC
 
-Open `qnx/windows/robot_console.html` in a browser (`?gw=http://<ip>:8080` to change the gateway):
+Open `http://192.168.56.101:8080/console.html` on the PC, or `http://<PC-IP>:8080/console.html` from the Mac
+(this needs port 8080 forwarded like 9090 in step 4; the page is `qnx/web/console.html`, copied to the VM in step 2):
 emergency stop (Space), mission (M), resume (R), abort & return (A), re-secure (G),
 fault injection, live status and the QNX event log.
 
