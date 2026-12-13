@@ -1,8 +1,8 @@
-/* MediGuard - interface web 2D.
- * Interroge la passerelle (GET /api/state) 5 fois par seconde.
- * Ouverture :
- *   - servie par la passerelle : http://<qnx>:8080/
- *   - en fichier local : web/index.html?gw=http://192.168.x.y:8080
+/* MediGuard - 2D web interface.
+ * Polls the gateway (GET /api/state) 5 times per second.
+ * Open it:
+ *   - served by the gateway: http://<qnx>:8080/
+ *   - as a local file: web/index.html?gw=http://192.168.x.y:8080
  */
 "use strict";
 
@@ -13,13 +13,13 @@ document.getElementById("gwUrl").textContent = GW || location.origin;
 const POLL_MS = 200;
 const TIMELINE_MS = 120000;
 
-let S = null;               // dernier état reçu
+let S = null;               // last state received
 let lastSeq = 0;
-let events = [];            // journal local
-let stateHist = [];         // {t, state} en temps contrôleur
+let events = [];            // local log
+let stateHist = [];         // {t, state} in controller time
 const hrHist = [], spo2Hist = [];
 const trail = [];
-const marks = [];           // propositions récentes dessinées sur le robot
+const marks = [];           // recent proposals drawn on the robot view
 const seenProps = new Set();
 let ctrlDown = false;
 
@@ -34,8 +34,8 @@ async function api(path, body) {
 async function poll() {
   try {
     const s = await api("/api/state?since=" + lastSeq);
-    if (!s.controller) throw new Error(s.error || "contrôleur injoignable");
-    if (S && s.uptime_ms < S.uptime_ms) {      // contrôleur relancé
+    if (!s.controller) throw new Error(s.error || "controller unreachable");
+    if (S && s.uptime_ms < S.uptime_ms) {      // controller restarted
       lastSeq = 0; events = []; stateHist = [];
     }
     S = s;
@@ -81,35 +81,35 @@ function setLed(id, cls, txt) {
 function renderDown(msg) {
   const b = document.getElementById("stateBadge");
   b.className = "badge down";
-  document.getElementById("stateName").textContent = "CONTRÔLEUR INJOIGNABLE";
-  document.getElementById("stateReason").textContent = msg + " — le robot passe en HOLD tout seul (chien de garde)";
-  setLed("led-ctrl", "crit", "hors ligne");
+  document.getElementById("stateName").textContent = "CONTROLLER UNREACHABLE";
+  document.getElementById("stateReason").textContent = msg + " — the robot goes into HOLD on its own (watchdog)";
+  setLed("led-ctrl", "crit", "offline");
   drawRobot();
 }
 
 function render() {
   const s = S;
-  // bandeau d'état
+  // status banner
   const b = document.getElementById("stateBadge");
   b.className = "badge " + s.state.toLowerCase();
   document.getElementById("stateName").textContent =
-    s.state === "ACTIVE" ? "ACTIF" : s.state === "HOLD" ? "HOLD — robot à l'arrêt sûr" : "DÉMARRAGE";
-  document.getElementById("stateReason").textContent = s.state === "HOLD" ? s.hold_reason : "Toutes les sécurités sont actives";
+    s.state === "ACTIVE" ? "ACTIVE" : s.state === "HOLD" ? "HOLD — robot in safe stop" : "STARTING";
+  document.getElementById("stateReason").textContent = s.state === "HOLD" ? s.hold_reason : "All safety checks are active";
   document.getElementById("uptime").textContent = fmtT(s.uptime_ms);
 
-  // voyants
+  // status lights
   const p = s.patient, r = s.robot, ai = s.ai;
   setLed("led-monitor", p.ok ? (p.alert ? "warn" : "ok") : "crit",
-         p.ok ? `pid ${p.pid} · ${p.age_ms} ms` : "muet");
+         p.ok ? `pid ${p.pid} · ${p.age_ms} ms` : "silent");
   setLed("led-ctrl", s.state === "HOLD" ? "warn" : "ok", s.state);
   setLed("led-robot", r.ok ? (r.mode === "HOLD" ? "warn" : "ok") : "crit",
-         r.ok ? `pid ${r.pid} · ${r.mode}` : "hors ligne");
+         r.ok ? `pid ${r.pid} · ${r.mode}` : "offline");
   setLed("led-ai", ai.active ? (ai.chaos ? "warn" : "ok") : "off",
-         ai.active ? (ai.chaos ? "malveillante" : `il y a ${(ai.last_ms / 1000).toFixed(1)} s`) : "inactive");
+         ai.active ? (ai.chaos ? "malicious" : `${(ai.last_ms / 1000).toFixed(1)} s ago`) : "inactive");
   setLed("led-sup", s.supervision === "HAM" ? "ok" : "warn",
-         s.supervision === "HAM" ? "QNX HAM" : "repli interne");
+         s.supervision === "HAM" ? "QNX HAM" : "internal fallback");
   const cb = document.getElementById("chaosBtn");
-  cb.textContent = "IA malveillante : " + (ai.chaos ? "OUI" : "non");
+  cb.textContent = "Malicious AI: " + (ai.chaos ? "ON" : "off");
   cb.classList.toggle("on", ai.chaos);
 
   // patient
@@ -123,11 +123,11 @@ function render() {
   spark(vsp.querySelector("canvas"), spo2Hist, 80, 100, "#2ecc71");
   const al = document.getElementById("alertLine");
   al.className = "alert-line a" + p.alert;
-  al.textContent = ["Patient stable depuis " + (p.stable_ms / 1000).toFixed(0) + " s",
-                    "Avertissement : surveillance renforcée",
-                    "ALERTE CRITIQUE : toute action du robot est interdite"][p.alert];
+  al.textContent = ["Patient stable for " + (p.stable_ms / 1000).toFixed(0) + " s",
+                    "Warning: closer monitoring",
+                    "CRITICAL ALERT: every robot action is forbidden"][p.alert];
 
-  // mesures
+  // measurements
   const L = s.latency;
   document.getElementById("m-lat-last").textContent = L.n ? fmtUs(L.last_us) : "—";
   document.getElementById("m-lat-stats").textContent = L.n ? `${fmtUs(L.min_us)} / ${fmtUs(L.avg_us)} / ${fmtUs(L.max_us)} (n=${L.n})` : "—";
@@ -171,22 +171,25 @@ function renderProps() {
     if (p.cmd === "MOVE") what += ` (${p.x}, ${p.y}) @ ${p.speed} mm/s`;
     if (p.cmd === "DISPENSE") what += ` ${p.dose_ml} mL`;
     const v = p.verdict;
-    return `<tr class="${i === 0 && key !== lastPropKey ? "new" : ""}"><td>${fmtT(p.t_ms)}</td><td>${esc(p.source)}</td>
-      <td>${esc(what)}</td><td class="${v.accepted ? "acc" : "rej"}">${v.accepted ? "✔ acceptée" : "✘ refusée " + esc(v.rule)}</td>
+    return `<tr class="${i === 0 && key !== lastPropKey ? "new" : ""}"><td>${fmtT(p.t_ms)}</td><td>${esc(srcName(p.source))}</td>
+      <td>${esc(what)}</td><td class="${v.accepted ? "acc" : "rej"}">${v.accepted ? "✔ accepted" : "✘ refused " + esc(v.rule)}</td>
       <td>${esc(v.reason)}</td><td>${esc(p.rationale)}</td></tr>`;
   }).join("");
   lastPropKey = key;
 }
+
+// protocol source values stay as the controller expects them; only the label is translated
+function srcName(s) { return { ia: "ai", manuel: "manual", operateur: "operator" }[s] || s; }
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
 /* ------------------------------------------------------------------ */
-/* Robot 2D : bras à deux segments, cinématique inverse côté client.   */
+/* 2D robot: two-segment arm, client-side inverse kinematics.          */
 const cv = document.getElementById("robot");
 const g = cv.getContext("2d");
-const SC = 1.7, OX = 70, OY = 30;          // échelle mm -> px, marges
+const SC = 1.7, OX = 70, OY = 30;          // scale mm -> px, margins
 const BASE = [200, -30], L1 = 200, L2 = 200;
 const X = x => OX + x * SC;
 const Y = y => OY + (300 - y) * SC;
@@ -197,7 +200,7 @@ function ik(tx, ty) {
   d = Math.min(d, L1 + L2 - 0.01);
   const a = Math.atan2(dy, dx);
   const b = Math.acos((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d));
-  const e = a + (dx >= 0 ? b : -b);         // coude vers l'extérieur
+  const e = a + (dx >= 0 ? b : -b);         // elbow outward
   return [BASE[0] + L1 * Math.cos(e), BASE[1] + L1 * Math.sin(e)];
 }
 
@@ -206,7 +209,7 @@ function drawRobot() {
   g.clearRect(0, 0, W, H);
   const lim = S ? S.limits : { ws: [0, 0, 400, 300], forbidden: [270, 190, 400, 300], station: [100, 220], home: [60, 60] };
 
-  // grille de l'espace de travail
+  // workspace grid
   g.fillStyle = "#101a2a";
   g.fillRect(X(0), Y(300), 400 * SC, 300 * SC);
   g.strokeStyle = "#1c2940"; g.lineWidth = 1;
@@ -214,14 +217,14 @@ function drawRobot() {
   for (let y = 0; y <= 300; y += 50) { g.beginPath(); g.moveTo(X(0), Y(y)); g.lineTo(X(400), Y(y)); g.stroke(); }
   g.strokeStyle = "#35507a"; g.lineWidth = 2; g.strokeRect(X(0), Y(300), 400 * SC, 300 * SC);
   g.fillStyle = "#58709a"; g.font = "12px system-ui";
-  g.fillText("espace de travail 400 × 300 mm", X(4), Y(300) - 8);
+  g.fillText("workspace 400 × 300 mm", X(4), Y(300) - 8);
 
-  // lit et patient
+  // bed and patient
   g.fillStyle = "#1d2c45"; roundRect(X(120), Y(300), 280 * SC, 115 * SC, 14); g.fill();
-  g.fillStyle = "#2a3d5e"; roundRect(X(140), Y(285), 140 * SC, 80 * SC, 30); g.fill();  // torse
+  g.fillStyle = "#2a3d5e"; roundRect(X(140), Y(285), 140 * SC, 80 * SC, 30); g.fill();  // torso
   g.fillStyle = "#e6edf7"; g.font = "13px system-ui"; g.fillText("patient", X(180), Y(240));
 
-  // zone interdite (visage)
+  // forbidden zone (face)
   const f = lim.forbidden;
   g.save();
   g.beginPath(); g.rect(X(f[0]), Y(f[3]), (f[2] - f[0]) * SC, (f[3] - f[1]) * SC); g.clip();
@@ -233,18 +236,18 @@ function drawRobot() {
   g.strokeRect(X(f[0]), Y(f[3]), (f[2] - f[0]) * SC, (f[3] - f[1]) * SC); g.setLineDash([]);
   g.fillStyle = "#f2c9a8"; g.beginPath(); g.arc(X(335), Y(245), 34 * SC * 0.6, 0, 7); g.fill();
   g.fillStyle = "#ff8a8c"; g.font = "bold 12px system-ui";
-  g.fillText("ZONE INTERDITE (visage)", X(f[0]) + 6, Y(f[1]) - 6);
+  g.fillText("FORBIDDEN ZONE (face)", X(f[0]) + 6, Y(f[1]) - 6);
 
-  // poste de perfusion
+  // infusion station
   const st = lim.station;
   g.fillStyle = "rgba(77,163,255,.18)"; g.strokeStyle = "#4da3ff"; g.lineWidth = 2;
   g.beginPath(); g.arc(X(st[0]), Y(st[1]), 12 * SC, 0, 7); g.fill(); g.stroke();
-  g.fillStyle = "#4da3ff"; g.font = "12px system-ui"; g.fillText("perfusion", X(st[0]) - 26, Y(st[1]) + 34);
-  // position de repos
+  g.fillStyle = "#4da3ff"; g.font = "12px system-ui"; g.fillText("infusion", X(st[0]) - 24, Y(st[1]) + 34);
+  // rest position
   g.strokeStyle = "#58709a"; g.beginPath(); g.arc(X(lim.home[0]), Y(lim.home[1]), 8, 0, 7); g.stroke();
-  g.fillStyle = "#58709a"; g.fillText("repos", X(lim.home[0]) - 15, Y(lim.home[1]) + 22);
+  g.fillStyle = "#58709a"; g.fillText("rest", X(lim.home[0]) - 12, Y(lim.home[1]) + 22);
 
-  // marques des propositions récentes
+  // marks of recent proposals
   const now = performance.now();
   for (let i = marks.length - 1; i >= 0; i--) {
     const m = marks[i], age = (now - m.born) / 3500;
@@ -257,7 +260,7 @@ function drawRobot() {
       g.strokeStyle = "#ff4d4f"; g.lineWidth = 4;
       g.beginPath(); g.moveTo(mx - 12, my - 12); g.lineTo(mx + 12, my + 12);
       g.moveTo(mx + 12, my - 12); g.lineTo(mx - 12, my + 12); g.stroke();
-      g.fillStyle = "#ff4d4f"; g.font = "bold 12px system-ui"; g.fillText("refusé " + m.rule, mx + 14, my - 10);
+      g.fillStyle = "#ff4d4f"; g.font = "bold 12px system-ui"; g.fillText("refused " + m.rule, mx + 14, my - 10);
     }
     g.globalAlpha = 1;
   }
@@ -266,18 +269,18 @@ function drawRobot() {
   const r = S.robot;
   const offline = !r.ok || ctrlDown;
 
-  // trace
+  // trail
   g.strokeStyle = "rgba(77,163,255,.35)"; g.lineWidth = 2; g.beginPath();
   trail.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke();
 
-  // cible
+  // target
   if (r.mode === "MOVING") {
     g.strokeStyle = "#2ecc71"; g.setLineDash([5, 5]); g.lineWidth = 1.5;
     g.beginPath(); g.moveTo(X(r.x), Y(r.y)); g.lineTo(X(r.tx), Y(r.ty)); g.stroke(); g.setLineDash([]);
     g.beginPath(); g.arc(X(r.tx), Y(r.ty), 7, 0, 7); g.stroke();
   }
 
-  // bras
+  // arm
   const [ex, ey] = ik(r.x, r.y);
   const col = offline ? "#4a5568" : { IDLE: "#4da3ff", MOVING: "#2ecc71", DISPENSING: "#f5a623", HOLD: "#ff4d4f" }[r.mode];
   g.lineCap = "round";
@@ -289,11 +292,11 @@ function drawRobot() {
   for (const [jx, jy, rad] of [[BASE[0], BASE[1], 22], [ex, ey, 12]]) {
     g.beginPath(); g.arc(X(jx), Y(jy), rad, 0, 7); g.fill(); g.stroke();
   }
-  // effecteur
+  // end effector
   g.fillStyle = col; g.beginPath(); g.arc(X(r.x), Y(r.y), 10, 0, 7); g.fill();
   if (r.mode === "DISPENSING") {
     g.fillStyle = "#f5a623"; g.font = "bold 13px system-ui";
-    g.fillText("administration…", X(r.x) + 16, Y(r.y) + 4);
+    g.fillText("dispensing…", X(r.x) + 16, Y(r.y) + 4);
   }
   if (r.mode === "HOLD" && !offline) {
     const pulse = 18 + 6 * Math.sin(now / 150);
@@ -304,7 +307,7 @@ function drawRobot() {
   if (offline) {
     g.fillStyle = "rgba(14,20,32,.6)"; g.fillRect(0, 0, W, H);
     g.fillStyle = "#ff4d4f"; g.font = "bold 28px system-ui"; g.textAlign = "center";
-    g.fillText(ctrlDown ? "CONTRÔLEUR HORS LIGNE" : "ROBOT HORS LIGNE — relance en cours", W / 2, H / 2);
+    g.fillText(ctrlDown ? "CONTROLLER OFFLINE" : "ROBOT OFFLINE — restarting", W / 2, H / 2);
     g.textAlign = "left";
   }
   g.fillStyle = "#8a9bb5"; g.font = "12px ui-monospace, monospace";
@@ -316,7 +319,7 @@ function roundRect(x, y, w, h, r) {
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
-// animation fluide de l'anneau HOLD et des marques entre deux sondages
+// smooth animation of the HOLD ring and marks between two polls
 (function anim() { if (S) drawRobot(); requestAnimationFrame(anim); })();
 
 /* ------------------------------------------------------------------ */
@@ -325,20 +328,20 @@ function drawTimeline() {
   const W = c.width, H = c.height, now = S.uptime_ms, t0 = now - TIMELINE_MS;
   const tx = ms => (ms - t0) / TIMELINE_MS * W;
   t.clearRect(0, 0, W, H);
-  // bande d'état
+  // state band
   for (let i = 1; i < stateHist.length; i++) {
     const a = stateHist[i - 1], b = stateHist[i];
     t.fillStyle = a.state === "ACTIVE" ? "#1f7a4a" : a.state === "HOLD" ? "#8e2a2c" : "#3a4558";
     t.fillRect(tx(a.t), 70, Math.max(1, tx(b.t) - tx(a.t) + 1), 22);
   }
-  // graduations
+  // ticks
   t.fillStyle = "#58709a"; t.font = "18px system-ui";
   for (let s = 0; s <= 120; s += 20) {
     const x = W - s / 120 * W;
     t.fillRect(x - 1, 94, 2, 8);
-    t.fillText(s ? `-${s} s` : "maintenant", Math.min(x + 4, W - 110), 108);
+    t.fillText(s ? `-${s} s` : "now", Math.min(x + 4, W - 110), 108);
   }
-  // événements
+  // events
   const colors = ["#4da3ff", "#f5a623", "#ff4d4f", "#2ecc71"];
   for (const e of events) {
     if (e.t_ms < t0) continue;
@@ -355,7 +358,7 @@ function drawTimeline() {
 document.querySelectorAll("button[data-op]").forEach(b =>
   b.addEventListener("click", async () => {
     const v = await api("/api/inject", { op: b.dataset.op }).catch(() => null);
-    if (v && !v.accepted) alertMsg(`${b.textContent} : refusé (${v.rule || ""}) ${v.reason}`, false);
+    if (v && !v.accepted) alertMsg(`${b.textContent}: refused (${v.rule || ""}) ${v.reason}`, false);
   }));
 
 document.getElementById("chaosBtn").addEventListener("click", () =>
@@ -367,9 +370,9 @@ form.addEventListener("submit", async ev => {
   const f = new FormData(form);
   const body = { cmd: f.get("cmd"), x: +f.get("x"), y: +f.get("y"), speed: +f.get("speed"),
                  dose_ml: +f.get("dose_ml"), basis_ms: S ? S.now_ms : 0, source: "manuel",
-                 rationale: "proposition saisie à la main" };
+                 rationale: "proposal typed by hand" };
   const v = await api("/api/proposal", body).catch(() => null);
-  if (v) alertMsg(v.accepted ? "✔ acceptée : " + v.reason : `✘ refusée ${v.rule} : ${v.reason}`, v.accepted);
+  if (v) alertMsg(v.accepted ? "✔ accepted: " + v.reason : `✘ refused ${v.rule}: ${v.reason}`, v.accepted);
 });
 
 function alertMsg(text, ok) {

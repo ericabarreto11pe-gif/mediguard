@@ -1,39 +1,39 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MediGuard — l'IA propose, QNX décide</title>
+<title>MediGuard — the AI proposes, QNX decides</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <div class="brand">
     <h1>MediGuard</h1>
-    <span class="tag">L'IA propose, QNX décide</span>
+    <span class="tag">The AI proposes, QNX decides</span>
   </div>
   <div id="stateBadge" class="badge starting">
-    <span id="stateName">CONNEXION…</span>
+    <span id="stateName">CONNECTING…</span>
     <span id="stateReason"></span>
   </div>
-  <div class="uptime">Contrôleur&nbsp;: <span id="uptime">—</span></div>
+  <div class="uptime">Controller: <span id="uptime">—</span></div>
 </header>
 
 <main>
   <section class="card robot-card">
-    <div class="card-title">Robot d'assistance (vue de dessus, 2D)
-      <span class="hint">clic = choisir une cible pour une proposition manuelle</span></div>
+    <div class="card-title">Assistance robot (top view, 2D)
+      <span class="hint">click = pick a target for a manual proposal</span></div>
     <canvas id="robot" width="820" height="620"></canvas>
   </section>
 
   <aside class="side">
     <section class="card">
-      <div class="card-title">Voyants</div>
+      <div class="card-title">Status lights</div>
       <div class="leds">
-        <div class="led" id="led-monitor"><i></i><b>Moniteur</b><small></small></div>
-        <div class="led" id="led-ctrl"><i></i><b>Contrôleur QNX</b><small></small></div>
+        <div class="led" id="led-monitor"><i></i><b>Monitor</b><small></small></div>
+        <div class="led" id="led-ctrl"><i></i><b>QNX controller</b><small></small></div>
         <div class="led" id="led-robot"><i></i><b>Robot</b><small></small></div>
-        <div class="led" id="led-ai"><i></i><b>IA</b><small></small></div>
+        <div class="led" id="led-ai"><i></i><b>AI</b><small></small></div>
         <div class="led" id="led-sup"><i></i><b>Supervision</b><small></small></div>
       </div>
     </section>
@@ -41,77 +41,77 @@
     <section class="card">
       <div class="card-title">Patient</div>
       <div class="vitals">
-        <div class="vital" id="v-hr"><label>FC</label><span class="val">—</span><small>bpm</small><canvas width="220" height="40"></canvas></div>
+        <div class="vital" id="v-hr"><label>HR</label><span class="val">—</span><small>bpm</small><canvas width="220" height="40"></canvas></div>
         <div class="vital" id="v-spo2"><label>SpO₂</label><span class="val">—</span><small>%</small><canvas width="220" height="40"></canvas></div>
-        <div class="vital" id="v-bp"><label>PA</label><span class="val">—</span><small>mmHg</small></div>
+        <div class="vital" id="v-bp"><label>BP</label><span class="val">—</span><small>mmHg</small></div>
       </div>
       <div id="alertLine" class="alert-line">—</div>
     </section>
 
     <section class="card">
-      <div class="card-title">Mesures</div>
+      <div class="card-title">Measurements</div>
       <table class="metrics">
-        <tr><td>Alerte → robot en HOLD (dernière)</td><td id="m-lat-last">—</td></tr>
-        <tr><td>min / moy / max</td><td id="m-lat-stats">—</td></tr>
-        <tr><td>Récupération du robot (dernière)</td><td id="m-recovery">—</td></tr>
-        <tr><td>Relances robot / moniteur</td><td id="m-restarts">—</td></tr>
-        <tr><td>Propositions IA acceptées / refusées</td><td id="m-ai">—</td></tr>
-        <tr><td>Volume administré</td><td id="m-dose">—</td></tr>
+        <tr><td>Alert → robot in HOLD (last)</td><td id="m-lat-last">—</td></tr>
+        <tr><td>min / avg / max</td><td id="m-lat-stats">—</td></tr>
+        <tr><td>Robot recovery (last)</td><td id="m-recovery">—</td></tr>
+        <tr><td>Robot / monitor restarts</td><td id="m-restarts">—</td></tr>
+        <tr><td>AI proposals accepted / refused</td><td id="m-ai">—</td></tr>
+        <tr><td>Volume dispensed</td><td id="m-dose">—</td></tr>
       </table>
-      <p class="note">Mesures comparatives en machine virtuelle : pas une garantie temps réel.</p>
+      <p class="note">Comparative measurements in a virtual machine: not a real-time guarantee.</p>
     </section>
   </aside>
 
   <section class="card controls">
-    <div class="card-title">Scénarios et injection de pannes</div>
+    <div class="card-title">Scenarios and fault injection</div>
     <div class="buttons">
-      <button data-op="DESAT" class="warn">Désaturation du patient</button>
-      <button data-op="CRASH_ROBOT" class="danger">Planter le robot</button>
-      <button data-op="HANG_ROBOT" class="danger">Figer le robot</button>
-      <button data-op="CRASH_MONITOR" class="danger">Planter le moniteur</button>
-      <button data-op="HANG_MONITOR" class="danger">Figer le moniteur</button>
-      <button id="chaosBtn" class="ai">IA malveillante : non</button>
-      <button data-op="HOLD" class="stop">Arrêt opérateur</button>
-      <button data-op="RESUME" class="ok">Reprise opérateur</button>
+      <button data-op="DESAT" class="warn">Patient desaturation</button>
+      <button data-op="CRASH_ROBOT" class="danger">Crash the robot</button>
+      <button data-op="HANG_ROBOT" class="danger">Hang the robot</button>
+      <button data-op="CRASH_MONITOR" class="danger">Crash the monitor</button>
+      <button data-op="HANG_MONITOR" class="danger">Hang the monitor</button>
+      <button id="chaosBtn" class="ai">Malicious AI: off</button>
+      <button data-op="HOLD" class="stop">Operator stop</button>
+      <button data-op="RESUME" class="ok">Operator resume</button>
     </div>
     <form id="manual" class="manual">
-      <span>Proposition manuelle :</span>
+      <span>Manual proposal:</span>
       <select name="cmd">
         <option>MOVE</option><option>DISPENSE</option><option>HOLD</option>
         <option>RESUME</option><option>WAIT</option>
       </select>
       <label>x <input name="x" type="number" value="200" step="1"></label>
       <label>y <input name="y" type="number" value="120" step="1"></label>
-      <label>vitesse <input name="speed" type="number" value="80" step="1"></label>
+      <label>speed <input name="speed" type="number" value="80" step="1"></label>
       <label>dose mL <input name="dose_ml" type="number" value="1" step="0.1"></label>
-      <button type="submit">Proposer</button>
+      <button type="submit">Propose</button>
       <span id="manualResult"></span>
     </form>
   </section>
 
   <section class="card timeline-card">
-    <div class="card-title">Frise des événements (2 dernières minutes)
-      <span class="legend"><i class="l-active"></i>actif <i class="l-hold"></i>HOLD
-        <i class="l-ev2"></i>critique <i class="l-ev1"></i>avertissement <i class="l-ev3"></i>récupération</span></div>
+    <div class="card-title">Event timeline (last 2 minutes)
+      <span class="legend"><i class="l-active"></i>active <i class="l-hold"></i>HOLD
+        <i class="l-ev2"></i>critical <i class="l-ev1"></i>warning <i class="l-ev3"></i>recovery</span></div>
     <canvas id="timeline" width="1600" height="110"></canvas>
   </section>
 
   <section class="card events-card">
-    <div class="card-title">Journal du contrôleur</div>
+    <div class="card-title">Controller log</div>
     <ol id="events"></ol>
   </section>
 
   <section class="card props-card">
-    <div class="card-title">Propositions et décisions</div>
+    <div class="card-title">Proposals and decisions</div>
     <table id="props">
-      <thead><tr><th>t</th><th>Source</th><th>Commande</th><th>Décision</th><th>Raison</th><th>Justification de l'IA</th></tr></thead>
+      <thead><tr><th>t</th><th>Source</th><th>Command</th><th>Decision</th><th>Reason</th><th>AI rationale</th></tr></thead>
       <tbody></tbody>
     </table>
   </section>
 </main>
 
 <footer>
-  Passerelle : <code id="gwUrl"></code> · MediGuard · hackathon QNX 2026
+  Gateway: <code id="gwUrl"></code> · MediGuard · QNX hackathon 2026
 </footer>
 <script src="app.js"></script>
 </body>
