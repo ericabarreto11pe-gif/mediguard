@@ -97,13 +97,55 @@ namespace MediGuard.Faults
 
         // ------------------------------------------------------------------ Behaviour
 
-        /// <summary>Walk to <paramref name="target"/>, stay <paramref name="wait"/> s, then walk to <paramref name="exit"/> and vanish.</summary>
+        /// <summary>
+        /// Walk to <paramref name="target"/>, stay <paramref name="wait"/> s, then leave. With a robot
+        /// (<see cref="keepAwayFrom"/>) the person steps aside, walks past the paused robot and away
+        /// behind it, so it leaves the lidar cone naturally instead of vanishing in front of the robot.
+        /// Otherwise it walks to <paramref name="exit"/>.
+        /// </summary>
         public IEnumerator Scenario(Vector3 target, float wait, Vector3 exit)
         {
             yield return WalkTo(target);
             yield return new WaitForSeconds(wait);
-            yield return WalkTo(exit);
+            if (keepAwayFrom) yield return WalkPast(keepAwayFrom);
+            else yield return WalkTo(exit);
             Destroy(gameObject);
+        }
+
+        /// <summary>Steps to the side with more room, passes the robot, then walks ~6 m behind it.</summary>
+        private IEnumerator WalkPast(Transform robot)
+        {
+            Vector3 c = robot.position;
+            Vector3 fwd = robot.forward; fwd.y = 0f; fwd.Normalize();
+            Vector3 right = robot.right; right.y = 0f; right.Normalize();
+
+            float roomR = Room(c, right), roomL = Room(c, -right);
+            Vector3 side = roomR >= roomL ? right : -right;
+            float lateral = Mathf.Clamp(Mathf.Max(roomR, roomL) - radius, 0.3f, 0.75f);
+
+            Vector3 ahead = c + side * lateral + fwd * 0.6f;   // already outside the 40 deg lidar cone
+            Vector3 beside = c + side * lateral - fwd * 0.8f;
+            Vector3 far = ClipOnNavMesh(beside, beside - fwd * 6f);
+
+            keepAwayFrom = null;   // the person walks past the paused robot on purpose
+            yield return WalkTo(ahead);
+            yield return WalkTo(beside);
+            yield return WalkTo(far);
+        }
+
+        /// <summary>Free NavMesh distance from <paramref name="from"/> in direction <paramref name="dir"/> (max 1.5 m).</summary>
+        private static float Room(Vector3 from, Vector3 dir)
+        {
+            return NavMesh.Raycast(from, from + dir * 1.5f, out NavMeshHit hit, NavMesh.AllAreas) ? hit.distance : 1.5f;
+        }
+
+        /// <summary>Last walkable point on the straight line from <paramref name="a"/> to <paramref name="b"/>.</summary>
+        private Vector3 ClipOnNavMesh(Vector3 a, Vector3 b)
+        {
+            if (NavMesh.SamplePosition(a, out NavMeshHit onMesh, 0.6f, NavMesh.AllAreas)) a = onMesh.position;
+            if (!NavMesh.Raycast(a, b, out NavMeshHit hit, NavMesh.AllAreas)) return b;
+            Vector3 dir = (b - a).normalized;
+            return hit.position - dir * radius;
         }
 
         private IEnumerator WalkTo(Vector3 target)
