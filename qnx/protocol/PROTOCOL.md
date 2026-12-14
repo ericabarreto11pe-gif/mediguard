@@ -77,6 +77,8 @@ Payload severity: `SECURED`/`NONE` → NORMAL, `UNSTABLE` → WARNING, `SLIPPING
 | O1 | Obstacle reported | WARNING, robot `PAUSE` until clear |
 | OP1 | `operator_hold` | SAFE_HOLD |
 | OP2 | `emergency_stop` | EMERGENCY_STOP |
+| I1 | `safety_event WRONG_PATIENT` (wristband ≠ prescribed patient) | SAFE_HOLD + CRITICAL alert, handover refused |
+| I2 | `safety_event VERIFY_FAILED` / `BOX_NOT_FOUND` (wrong medication) | SAFE_HOLD + CRITICAL alert |
 | S1 | All CRITICAL alerts acknowledged | recovery refused otherwise |
 | S2 | No active fault | recovery refused otherwise |
 | S3 | Unity link healthy for 3 s | recovery refused otherwise |
@@ -138,6 +140,7 @@ Unity's own operator buttons use the same `emergency_stop`, `operator_hold` and 
 | `payload_telemetry` | 10–20 Hz | `sensor_seq` (increments on each fresh reading), `present`, `attached`, `detected`, `grip_force_n`, `tilt_deg`, `slip_mm`, `on_ground`, `x`, `y` |
 | `obstacle` | 10–20 Hz | `present`, `distance_m` |
 | `ack` | optional | `id` of a `robot_command` (ignored safely) |
+| `safety_event` | on event | `id`, `code` (`WRONG_PATIENT`, `VERIFY_FAILED`, `BOX_NOT_FOUND`), `detail`, `mission_id` — the robot's identity check failed; answered by a `verdict` (rules I1 / I2) |
 
 Unity may add optional fields (for example `arm_angle`, `gripper_open`, or a `payload_hint` with its own classification). QNX ignores them for decisions.
 

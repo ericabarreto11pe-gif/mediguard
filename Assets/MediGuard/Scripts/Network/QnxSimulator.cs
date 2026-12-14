@@ -105,6 +105,15 @@ namespace MediGuard.Network
                     _faults.Remove("PACKAGE_DROP"); _faults.Remove("PACKAGE_LOST");
                     Command("REGRIP");
                     break;
+                case "safety_event":
+                {
+                    string code = m.Str("code");
+                    string rule = code == "WRONG_PATIENT" ? "I1" : code == "VERIFY_FAILED" || code == "BOX_NOT_FOUND" ? "I2" : null;
+                    if (rule == null) { Verdict(id, "safety_event", false, "R0", $"Unknown safety event '{code}'"); break; }
+                    Verdict(id, "safety_event", true, rule, "SAFE_HOLD applied");
+                    Hold(rule, (rule == "I1" ? "Wrong patient, handover refused: " : "Medication check failed: ") + m.Str("detail"));
+                    break;
+                }
                 case "fault_inject":
                 {
                     string f = m.Str("fault");

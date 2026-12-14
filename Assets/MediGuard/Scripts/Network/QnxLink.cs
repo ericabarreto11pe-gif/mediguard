@@ -297,6 +297,13 @@ namespace MediGuard.Network
             CheckLocalWatchdog();
 
             var r = Robot;
+            if (r != _safetyRobot)
+            {
+                // Identity checks failed on the robot (wristband, label): QNX must decide (rules I1 / I2)
+                if (_safetyRobot) _safetyRobot.OnSafetyEvent -= ReportSafetyEvent;
+                _safetyRobot = r;
+                if (r) r.OnSafetyEvent += ReportSafetyEvent;
+            }
             if (r)
             {
                 // QNX drives the robot step by step while linked; offline the robot runs autonomously
@@ -683,6 +690,20 @@ namespace MediGuard.Network
         }
 
         // ================================================================== Operator gateway (used by the UI)
+
+        private MediGuardRobot _safetyRobot;
+
+        /// <summary>
+        /// The robot stopped itself on a failed identity check (local interlock, defence in depth):
+        /// report it so that QNX applies SAFE_HOLD, raises the alert and owns the recovery.
+        /// </summary>
+        private void ReportSafetyEvent(string code, string detail)
+        {
+            if (!QnxLinkState.IsLinked) return;
+            SendRequest(V1("safety_event").Str("code", code).Str("detail", detail)
+                            .Str("mission_id", Robot && Robot.CurrentMission != null ? Robot.CurrentMission.missionId : ""),
+                        "safety_event");
+        }
 
         private static bool Linked(out QnxLink link)
         {

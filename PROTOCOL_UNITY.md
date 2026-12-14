@@ -89,6 +89,7 @@ Unity state machine → protocol `mode`:
 | `emergency_stop` | — | EMERGENCY STOP button, `S` key |
 | `mission_cancel` | `mission_id` | ABORT while QNX is not holding |
 | `fault_inject` / `fault_clear` | `fault` (or `"ALL"`) | FAULT INJECTION bar |
+| `safety_event` | `code:"WRONG_PATIENT"\|"VERIFY_FAILED"\|"BOX_NOT_FOUND"`, `detail`, `mission_id` | the robot's identity check failed (wristband or label): QNX applies SAFE_HOLD (I1 / I2) |
 
 Every request also carries `operator` (`"Unity nurse station"` by default).
 
@@ -153,7 +154,7 @@ The bedside position is sent as `target_x/target_y` and the dock as `home_x/home
 | OBSTACLE | `fault_inject OBSTACLE`, person walks into the path | O1: WARNING + `PAUSE` until the path is clear |
 | PACKAGE DROP | box falls (`attached:false`, `on_ground:true`) | P3: `DROPPED` ⇒ SAFE_HOLD, human intervention (RESECURE) |
 | UNSTABLE | tilt / low grip force | P1: `UNSTABLE`, WARNING, speed 40 % |
-| WRONG BOX / WRONG PATIENT | local double verification fails | robot `SAFE_STOP`; resume through `recovery_request` |
+| WRONG BOX / WRONG PATIENT | local double verification fails, reported with `safety_event` | robot `SAFE_STOP` (local interlock) and QNX `SAFE_HOLD` + CRITICAL alert (I2 / I1); after `recovery_request` the robot scans again |
 | PATIENT ALARM | vital-signs alarm (local) | red alert at the nurse station, alarm sound |
 | RESET | `fault_clear ALL` | — |
 

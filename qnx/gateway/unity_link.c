@@ -720,6 +720,25 @@ static void handle_line(const char *js)
     } else if (!strcmp(type, "recovery_action")) {
         resecure();
         u_verdict(id, type, 1, "OK", "Payload re-secure requested", NULL);
+    } else if (!strcmp(type, "safety_event")) {
+        /* Contrôle d'identité raté côté robot (bracelet, étiquette) : QNX décide l'arrêt.
+         * I1 : mauvais patient ; I2 : mauvais médicament / boîte introuvable. */
+        char code[24], detail[96], r[160];
+        json_str(js, "code", code, sizeof code);
+        json_str(js, "detail", detail, sizeof detail);
+        const char *rule = !strcmp(code, "WRONG_PATIENT") ? "I1"
+                         : !strcmp(code, "VERIFY_FAILED") || !strcmp(code, "BOX_NOT_FOUND") ? "I2" : NULL;
+        if (!rule) {
+            u_verdict(id, type, 0, "R0", "Unknown safety event", NULL);
+        } else {
+            snprintf(r, sizeof r, "%s: %s", !strcmp(rule, "I1") ? "Wrong patient, handover refused"
+                                                               : "Medication check failed", detail);
+            int was_locked = is_locked(u_state);
+            latch(rule, r, 0, 1);
+            transitions(now);
+            if (was_locked) u_alert("CRITICAL", rule, "SAFE_HOLD", r);   /* déjà arrêté : alerter quand même */
+            u_verdict(id, type, 1, rule, "SAFE_HOLD applied", NULL);
+        }
     } else if (!strcmp(type, "fault_inject") || !strcmp(type, "fault_clear")) {
         fault_request(id, type, js);
     } else if (type[0] && id >= 0) {

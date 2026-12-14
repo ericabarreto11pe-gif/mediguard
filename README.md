@@ -124,6 +124,7 @@ If anything breaks the rules, QNX sends `HOLD` (SAFE_HOLD). The robot only moves
 | | C2 | Unity → QNX latency > 300 ms | WARNING, speed 50 % |
 | **Obstacle** | O1 | obstacle in the path | WARNING + `PAUSE` until clear |
 | **Operator** | OP1 / OP2 | operator hold / emergency stop | SAFE_HOLD / EMERGENCY_STOP |
+| **Identity** | I1 / I2 | the robot reports a wristband mismatch (wrong patient) or a failed medication check (wrong box) | SAFE_HOLD + CRITICAL alert; after recovery the robot scans again |
 | **Recovery** | S1–S6 | alerts acknowledged, no active fault, link healthy for 3 s, robot still, payload secured (or abort), operator named + checklist | resume refused otherwise |
 
 ## 5. The AI proposes, QNX decides
@@ -309,7 +310,7 @@ About 5 minutes. Use the **AUTO** camera and keep the heartbeat chart visible.
 | 3 | **OBSTACLE** during the next delivery | a person walks into the path: QNX pauses the robot, then resumes it | O1 |
 | 4 | **PACKAGE DROP** | the box falls: SAFE_HOLD, staff **RESECURE**, recovery checklist, RESUME | P3, S1–S6 |
 | 5 | **NETWORK LOSS** | the heartbeat curve crosses the red 400 ms line, the robot freezes itself, QNX applies C1, recovery after 3 s of healthy link | C1, S3 |
-| 6 | **WRONG PATIENT** / **PATIENT ALARM** | the robot refuses to hand over the medication; red alert and sound at the nurse station | `SAFE_STOP` |
+| 6 | **WRONG PATIENT** / **PATIENT ALARM** | the robot refuses to hand over the medication, QNX holds it (I1); red alert and sound at the nurse station | I1 |
 | 7 | Start the AI, then **Malicious AI** in the web UI (`http://<qnx-ip>:8080`) | the AI asks for 8 mL and a move to the patient's face: refused live, then HOLD *"AI unreliable"* — the Unity robot stops too | R6, R7 |
 
 All fault buttons:
@@ -321,8 +322,8 @@ All fault buttons:
 | **OBSTACLE** | a person walks into the path | O1 → `WARNING` + `PAUSE` |
 | **PACKAGE DROP** | the box falls | P3 `DROPPED` → `SAFE_HOLD`, RESECURE then RESUME / ABORT |
 | **UNSTABLE** | the box tilts in the gripper | P1 `UNSTABLE` → speed 40 % |
-| **WRONG BOX** | look-alike box grabbed | double verification fails → `SAFE_STOP` |
-| **WRONG PATIENT** | wristband mismatch | handover refused → `SAFE_STOP` |
+| **WRONG BOX** | look-alike box grabbed | double verification fails → I2 `SAFE_HOLD` |
+| **WRONG PATIENT** | wristband mismatch (click before the robot reaches the bed) | handover refused → I1 `SAFE_HOLD` |
 | **PATIENT ALARM** | vital signs degrade | red alert + alarm sound |
 | **RESET** | `fault_clear ALL` | — |
 
