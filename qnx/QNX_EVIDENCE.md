@@ -84,7 +84,7 @@ Evidence: "Crash the robot" button → log "HAM pulse: robot died, restarting" t
 | Patient alert (`DESAT`) → robot confirms HOLD (`CLOCK_MONOTONIC` in the monitor → robot reply) | **min 0.69 ms, avg 2.4 ms, max 3.8 ms** (n = 9) |
 | AI proposals validated by QNX in about 31 min | **342 accepted, 244 refused** (R6 face zone / workspace, R7 8 mL dose, R3, R4) |
 | 3rd refusal in 10 s → controller HOLD *"AI unreliable"* | **2–13 ms** (4 occurrences, event timestamps in ms) |
-| AI tries to RESUME after its own *"AI unreliable"* HOLD | refused by **R5** (fix of 2026-12-15, verified in simulation; before the fix, the AI could resume ≈ 2 s later) |
+| AI tries to RESUME after its own *"AI unreliable"* HOLD | refused by **R5**: on the QNX VM, 18 AI RESUME attempts refused in 2 min, 0 resumed by the AI; only the operator's RESUME was accepted (before this fix, the AI could resume ≈ 2 s later) |
 
 The alert latency is higher than in simulation because the VM runs on a laptop under VirtualBox:
 these are comparative values, not a real-time guarantee.
