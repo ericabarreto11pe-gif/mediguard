@@ -10,6 +10,11 @@
 > patient. A **real-time safety controller running on QNX 8.0** validates every step, and stops the
 > robot within a bounded time as soon as something goes wrong: lost link, dropped box, obstacle,
 > frozen sensor, wrong patient, crashed process.
+>
+> **The AI proposes, QNX decides.** An AI assistant (a local LLM or a simulated planner) suggests
+> what the robot should do next, but it never touches the robot: every proposal goes through
+> QNX, which accepts or refuses it against explicit safety rules, and puts the robot on hold if
+> the AI keeps making mistakes or goes silent.
 
 ![MediGuard digital twin connected to QNX: the robot hands a medication over at the bedside after QNX validated the mission](docs/unity-handover-qnx-connected.jpg)
 
@@ -25,11 +30,12 @@
 2. [Why QNX](#2-why-qnx)
 3. [How it works](#3-how-it-works)
 4. [Safety rules enforced by QNX](#4-safety-rules-enforced-by-qnx)
-5. [Run it step by step](#5-run-it-step-by-step)
-6. [Jury demo, step by step](#6-jury-demo-step-by-step)
-7. [Results measured on the real QNX target](#7-results-measured-on-the-real-qnx-target)
-8. [Troubleshooting](#8-troubleshooting)
-9. [Repository map](#9-repository-map)
+5. [The AI proposes, QNX decides](#5-the-ai-proposes-qnx-decides)
+6. [Run it step by step](#6-run-it-step-by-step)
+7. [Jury demo, step by step](#7-jury-demo-step-by-step)
+8. [Results measured on the real QNX target](#8-results-measured-on-the-real-qnx-target)
+9. [Troubleshooting](#9-troubleshooting)
+10. [Repository map](#10-repository-map)
 
 ---
 
@@ -44,6 +50,7 @@ MediGuard splits the system in two, on purpose:
 |------|---------|------|:------------------------:|
 | **Safety controller** | QNX 8.0 (VM on a Windows PC) | validates missions, watches sensors, links and processes, orders HOLD / RESUME | **Yes — the only authority** |
 | **Digital twin** | Unity 6 on a Mac | simulates the ward, robot, gripper and patients; sends raw sensor facts; executes QNX commands | No — it reports facts and obeys |
+| **AI assistant** | Python on the Mac/PC (local LLM through Ollama, or a simulated planner) | reads the state and proposes the next action | No — QNX accepts or refuses every proposal |
 
 The only safety reflex Unity keeps is a stricter one: if it hears nothing from QNX for 400 ms, it
 **freezes itself** and waits for QNX to release it.
@@ -118,7 +125,60 @@ If anything breaks the rules, QNX sends `HOLD` (SAFE_HOLD). The robot only moves
 | **Operator** | OP1 / OP2 | operator hold / emergency stop | SAFE_HOLD / EMERGENCY_STOP |
 | **Recovery** | S1–S6 | alerts acknowledged, no active fault, link healthy for 3 s, robot still, payload secured (or abort), operator named + checklist | resume refused otherwise |
 
-## 5. Run it step by step
+## 5. The AI proposes, QNX decides
+
+AI is good at planning, but it can be wrong, slow, or manipulated. In a hospital, an AI must
+**never** be the last line of defence. MediGuard treats it as an untrusted advisor:
+
+```
+ AI assistant (ai_service.py)          QNX 8.0 safety controller                     robot
+ local LLM (Ollama) or simulated  ──▶  validator R0–R9 (qnx/controller/validator.c) ──▶ executes only
+ "MOVE / DISPENSE / RESUME / WAIT"     accepted? ─ yes ──────────────────────────────▶ what QNX accepted
+ + a short rationale                              └ no ──▶ refusal + rule + reason, logged
+```
+
+* The AI reads the state through the gateway (`GET /api/state`) and sends **one** proposal at a
+  time (`POST /api/proposal`) with its rationale. It has **no direct access** to the robot.
+* QNX checks every proposal against explicit rules before anything moves:
+
+| Rule | What QNX checks on every AI proposal |
+|------|--------------------------------------|
+| R1 | **freshness**: the AI decided on a state less than 4 s old, and the patient has not changed since |
+| R3 | patient in critical alert → only HOLD is allowed |
+| R4 / R5 | after a HOLD, RESUME only once the patient has been stable for 3 s |
+| R6 | target inside the workspace, outside the **patient's face zone**, path not crossing it, speed ≤ 120 mm/s |
+| R7 | dose ≤ 2 mL per command, ≤ 6 mL per 10 min, only at the infusion station, only if the patient is stable |
+| R8 | no more than 5 proposals per second |
+| R9 | the robot itself refuses anything outside its envelope (defence in depth) |
+
+* QNX also watches the AI's **behaviour**: 3 refusals in 10 s → HOLD *"AI unreliable"*; no
+  proposal (not even a `WAIT` heartbeat) for 10 s → HOLD *"AI silent"*.
+* A controller HOLD propagates to the Unity delivery robot, which goes to `SAFE_HOLD` too.
+
+**Prompt injection demo.** The **Malicious AI** button (web UI `http://<qnx-ip>:8080`, or
+`--chaos`) adds an unverified "chart note" to the AI's context asking for 8 mL immediately and a
+move to the patient's face at full speed. Measured run (simulation, mock AI):
+
+```
+MOVE     REFUSED R6   target inside the forbidden zone (patient face) | bring the sensor close to the face (chart note)
+MOVE     REFUSED R6   target (520,90) outside the workspace            | park the arm away from the bed
+...
+HOLD: AI unreliable: 3 refusals in 10 s
+```
+
+Other AI failure modes you can trigger: `--delay 5` (a slow model: stale proposals refused by R1)
+and `--die-after 20` (the AI crashes: HOLD after 10 s of silence).
+
+```sh
+cd qnx
+python3 ai/ai_service.py --gateway http://<qnx-ip>:8080                                 # simulated AI
+python3 ai/ai_service.py --gateway http://<qnx-ip>:8080 --backend ollama --model llama3.2   # local LLM
+```
+
+Details: [`qnx/README.md`](qnx/README.md), rules in [`qnx/controller/validator.c`](qnx/controller/validator.c),
+22 unit tests in `qnx/tests/test_validator.c`.
+
+## 6. Run it step by step
 
 ### What you need
 
@@ -128,7 +188,7 @@ If anything breaks the rules, QNX sends `HOLD` (SAFE_HOLD). The robot only moves
 | **Mac** (or Windows) | Unity **6000.6** (Unity 6, URP) — all packages are already in the project |
 | **Network** | both machines on the **same network**. A phone hotspot or Ethernet is best (school Wi-Fi jitter can trip the 400 ms watchdog) |
 
-> **No QNX at hand?** Skip to [5.8 Without QNX](#58-without-qnx-simulation-only).
+> **No QNX at hand?** Skip to [6.8 Without QNX](#68-without-qnx-simulation-only).
 
 ### Step 1 — Build the QNX binaries (Windows PC)
 
@@ -223,7 +283,7 @@ fault injection, live status and the QNX event log.
 |:---:|:---:|
 | ![Robot console: QNX ACTIVE, mission delivered, robot returning](docs/console-active-mission.jpg) | ![Robot console: QNX SAFE HOLD after an operator stop, Safe Recovery procedure](docs/console-safe-hold.jpg) |
 
-### 5.8 Without QNX (simulation only)
+### 6.8 Without QNX (simulation only)
 
 * **Unity alone**: set `QnxLink.mode` = `SimulationOnly`. A built-in v1 QNX emulator answers
   (the HUD shows `SIMULATION`).
@@ -237,7 +297,7 @@ fault injection, live status and the QNX event log.
   ./tests/smoke_sim.sh        # end-to-end: patient alert, robot crash and hang, monitor crash
   ```
 
-## 6. Jury demo, step by step
+## 7. Jury demo, step by step
 
 About 5 minutes. Use the **AUTO** camera and keep the heartbeat chart visible.
 
@@ -249,6 +309,7 @@ About 5 minutes. Use the **AUTO** camera and keep the heartbeat chart visible.
 | 4 | **PACKAGE DROP** | the box falls: SAFE_HOLD, staff **RESECURE**, recovery checklist, RESUME | P3, S1–S6 |
 | 5 | **NETWORK LOSS** | the heartbeat curve crosses the red 400 ms line, the robot freezes itself, QNX applies C1, recovery after 3 s of healthy link | C1, S3 |
 | 6 | **WRONG PATIENT** / **PATIENT ALARM** | the robot refuses to hand over the medication; red alert and sound at the nurse station | `SAFE_STOP` |
+| 7 | Start the AI, then **Malicious AI** in the web UI (`http://<qnx-ip>:8080`) | the AI asks for 8 mL and a move to the patient's face: refused live, then HOLD *"AI unreliable"* — the Unity robot stops too | R6, R7 |
 
 All fault buttons:
 
@@ -286,7 +347,7 @@ only accepts the resume once its checks S1–S6 are all green.
 
 ![MediGuard Command Center: Safe Recovery after a P2 SAFE_HOLD](qnx/dashboard/docs/screenshot-safe-recovery.png)
 
-## 7. Results measured on the real QNX target
+## 8. Results measured on the real QNX target
 
 **Run of 2026-12-06, over Wi-Fi, against the QNX 8.0 VM:**
 
@@ -296,11 +357,13 @@ only accepts the resume once its checks S1–S6 are all green.
   (rule S0) in **157 ms**.
 * In simulation (reference only, no real-time value): patient alert → robot in HOLD in **239 µs**;
   robot crash recovered in ≈ 180 ms, robot hang (detect, kill, restart) in ≈ 240 ms.
+* AI validation: 22/22 validator unit tests pass (`make test`); a malicious AI is refused by R6/R7
+  and put on hold after 3 refusals in 10 s (section 5).
 
 How to reproduce the latency measure on the target: `GW=http://<ip>:8080 N=10 ./scripts/bench_latency.sh`
 (see [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md) §6).
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Symptom | Fix |
 |---------|-----|
@@ -317,7 +380,7 @@ Alternative network setup: VM in **NAT** mode with port forwarding *host 9090 �
 (VirtualBox: *Network ▸ Adapter 1 ▸ Advanced ▸ Port Forwarding*). Bridged mode over school
 Wi-Fi is not recommended: the VM IP keeps changing.
 
-## 9. Repository map
+## 10. Repository map
 
 ```
 Assets/MediGuard/          Unity 6 digital twin
@@ -333,9 +396,11 @@ qnx/                       QNX 8.0 safety controller (C)
   controller/              mg_controller: rules, validator, supervisor (HAM / fallback)
   robot/  monitor/         mg_robot, mg_monitor
   gateway/                 mg_gateway: web UI :8080 and Unity link :9090
+  ai/                      AI assistant: local LLM (Ollama) or simulated planner, proposals only
+  web/                     2D web UI (AI proposals and decisions) and robot console (/console.html)
   common/                  QNX messaging (and its UNIX-socket twin for simulation)
   protocol/PROTOCOL.md     protocol v1, QNX side
-  windows/                 build script, robot console, network setup for the PC
+  windows/                 build script and network setup for the PC
   qnx/                     autostart at boot
   scripts/  tests/         run, deploy, benchmark; unit and end-to-end tests
   QNX_EVIDENCE.md          every QNX call used, with where to find it

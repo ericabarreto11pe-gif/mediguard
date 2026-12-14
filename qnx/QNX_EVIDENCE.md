@@ -58,7 +58,7 @@ Fallback without HAM: `waitpid(WNOHANG)` + `posix_spawn()` after 150 ms, same pa
 
 To check on day one: presence of the `ham` binary, of `<ha/ham.h>` and of `libham` in SDP 8.0. Otherwise `make qnx HAM=0`.
 
-Evidence: "Crash the robot" button → log "HAM pulse: robot dead" then "robot back (pid …): recovered in … ms".
+Evidence: "Crash the robot" button → log "HAM pulse: robot died, restarting" then "robot back (pid …): recovered in … ms".
 
 ## 5. Fault isolation (micro-kernel)
 
@@ -67,28 +67,42 @@ Evidence: "Crash the robot" button → log "HAM pulse: robot dead" then "robot b
 - The controller has a watchdog on the monitor (500 ms → HOLD, 1 s → `SIGKILL` + restart).
 - The AI runs outside the QNX target: it can only propose, through the gateway.
 
-## 6. Measurements (to fill in on the target)
+## 6. Measurements
 
-Measured latency = time of the measurement (`CLOCK_MONOTONIC` timestamp in the monitor) → robot reply confirming HOLD.
-These are **comparative measurements** in a virtual machine, not a real-time guarantee.
+### Measured on the real QNX 8.0 VM (VirtualBox, x86_64), 2026-12-06, Unity over Wi-Fi
+
+| What | Result |
+|---|---|
+| Mission request from Unity → QNX verdict (rules M1–M5) | **21 ms**, then `LOAD → MOVE_PATH → RELEASE → RETURN → COMPLETED` |
+| 257 ms downlink gap → robot frozen by its local watchdog → QNX resume authorised (rule S0) | **157 ms** |
+| Unity link heartbeat interval (Wi-Fi) | 22–318 ms jitter, hence the 400 ms Unity watchdog, below the 500 ms QNX rule C1 |
+
+### Measured in simulation (Linux/macOS, UNIX sockets: reference only, no real-time value)
+
+| What | Result |
+|---|---|
+| Patient alert → robot confirms HOLD (`CLOCK_MONOTONIC` in the monitor → robot reply) | 239 µs |
+| Robot crash → detected, restarted, back in HOLD (internal supervision) | ≈ 180 ms |
+| Robot hang → 3 timeouts, `SIGKILL`, restart (internal supervision) | ≈ 240 ms |
+| Validator | 22/22 unit tests (`make test`) |
+| End to end | 7/7 checks (`./tests/smoke_sim.sh`) |
+
+### How to measure the alert latency on the QNX target
+
+These are **comparative measurements** in a virtual machine, not a real-time guarantee. Run from
+the PC (the gateway must be reachable on port 8080):
 
 ```sh
-GW=http://<ip>:8080 N=10 ./scripts/bench_latency.sh
+GW=http://<qnx-ip>:8080 N=10 ./scripts/bench_latency.sh
 ```
 
-| Configuration | n | min | avg | max |
-|---|---|---|---|---|
-| Linux simulation (reference, no real-time value) | 1 | 239 µs | 239 µs | 239 µs |
-| QNX VM, monitor prio 30, no load | | | | |
-| QNX VM, monitor prio 30, gateway `--cpu-load 4` (prio 10) | | | | |
-| QNX VM, monitor `--prio 5`, gateway `--cpu-load 4` (prio 10) | | | | |
-| Raspberry Pi 4 (if available) | | | | |
+Suggested comparison, to show the effect of QNX priorities and priority inheritance:
 
-Robot recovery time:
+1. monitor at priority 30, no load;
+2. monitor at priority 30, gateway `--cpu-load 4` (priority 10): the alert path must not slow down;
+3. monitor `--prio 5`, gateway `--cpu-load 4`: the alert now competes with the load.
 
-| Fault | Supervision | Recovery |
-|---|---|---|
-| crash (Linux simulation, internal fallback) | internal | ≈ 180 ms |
-| hang (Linux simulation, internal fallback) | internal | ≈ 240 ms |
-| crash (QNX) | HAM | |
-| hang (QNX) | HAM | |
+HAM: the SDP used for the demo did not ship the HAM headers, so the demo runs the internal
+supervision fallback (same behaviour: dead or hung process → HOLD → restart → robot back in HOLD).
+With HAM available: `make qnx` (default `HAM=1`), and the "Crash the robot" button logs
+"HAM pulse: robot died, restarting" followed by the recovery time.
