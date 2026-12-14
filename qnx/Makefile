@@ -4,6 +4,7 @@
 #   make qnx                    QNX 8.0 x86_64 (QEMU/VM) -> build/qnx-x86_64/
 #   make qnx ARCH=aarch64le     QNX 8.0 Raspberry Pi 4   -> build/qnx-aarch64le/
 #   make qnx HAM=0              sans libham (repli supervision interne)
+#   make codelab / codelab-qnx  exemple du codelab (docs/CODELAB.md)
 #   make test                   tests unitaires du validateur (hôte)
 #   make clean
 #
@@ -17,7 +18,7 @@ CFLAGS_COMMON = -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Icommon -Ico
 ARCH ?= x86_64
 HAM  ?= 1
 
-ifeq ($(MAKECMDGOALS),qnx)
+ifneq ($(filter qnx codelab-qnx,$(MAKECMDGOALS)),)
   CC      = qcc -Vgcc_nto$(ARCH)
   OUT     = build/qnx-$(ARCH)
   CFLAGS  = $(CFLAGS_COMMON) -DMG_QNX -D_QNX_SOURCE
@@ -36,7 +37,7 @@ else
   MLIBS   = -lm -lpthread
 endif
 
-.PHONY: all sim qnx test clean
+.PHONY: all sim qnx test clean codelab codelab-qnx
 
 all: sim
 
@@ -57,6 +58,13 @@ $(OUT)/mg_controller: controller/controller.c controller/validator.c controller/
 
 $(OUT)/mg_gateway: gateway/gateway.c gateway/unity_link.c controller/validator.c $(COMMON) | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^ $(NETLIBS) $(MLIBS)
+
+# Codelab (docs/CODELAB.md): make codelab (simulation) / make codelab-qnx
+codelab codelab-qnx: $(OUT)/hello_server $(OUT)/hello_client
+	@echo "==> codelab binaries in $(OUT)/"
+
+$(OUT)/hello_%: codelab/hello_%.c $(COMMON) | $(OUT)
+	$(CC) $(CFLAGS) -Icodelab -o $@ $^ $(MLIBS)
 
 test: build/test_validator
 	./build/test_validator

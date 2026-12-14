@@ -73,7 +73,7 @@ A robot at a patient's bedside must stop **within a bounded delay** whatever els
 Full evidence, call by call: [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md).
 
 **Codelab:** learn these techniques hands-on, step by step, in
-[*Build a real-time safety supervisor on QNX 8.0 with native message passing*](docs/CODELAB.md) (about 45 minutes).
+[*Build a real-time safety supervisor on QNX 8.0*](docs/CODELAB.md): write a QNX server and client, then crash and freeze processes and watch QNX keep the robot safe (about 45 minutes).
 
 ## 3. How it works
 
