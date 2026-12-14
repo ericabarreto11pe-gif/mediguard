@@ -72,6 +72,9 @@ A robot at a patient's bedside must stop **within a bounded delay** whatever els
 
 Full evidence, call by call: [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md).
 
+**Codelab:** learn these techniques hands-on, step by step, in
+[*Build a real-time safety supervisor on QNX 8.0 with native message passing*](docs/CODELAB.md) (about 45 minutes).
+
 ## 3. How it works
 
 ### 3.1 Architecture
@@ -393,6 +396,7 @@ Assets/MediGuard/          Unity 6 digital twin
   Scripts/UI/              HUD, heartbeat chart, double verification, decision banner
   Scripts/Cameras/         5 views + AUTO mode
 PROTOCOL_UNITY.md          protocol v1, Unity side
+docs/CODELAB.md            codelab: real-time safety supervisor on QNX 8.0, step by step
 
 qnx/                       QNX 8.0 safety controller (C)
   controller/              mg_controller: rules, validator, supervisor (HAM / fallback)
