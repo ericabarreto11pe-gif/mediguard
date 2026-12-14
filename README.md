@@ -37,6 +37,7 @@
 9. [Troubleshooting](#9-troubleshooting)
 10. [Repository map](#10-repository-map)
 11. [Future work](#11-future-work)
+12. [Credits and licenses](#12-credits-and-licenses)
 
 ---
 
@@ -426,6 +427,16 @@ the robot leaves `SAFE_STOP` only on a QNX `RESUME`. Beacon: green = idle, orang
   latency comparison of [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md) §6 under CPU load.
 * **Hospital integration**: prescriptions and patient identities from the hospital information
   system (HL7 / FHIR) instead of the built-in demo ward.
+
+## 12. Credits and licenses
+
+Everything in this project, including the demo video, is free to reuse.
+
+| Part | Source | License |
+|------|--------|---------|
+| Code and documentation | This repository | [MIT](LICENSE) |
+| Video voice-over | [Piper TTS](https://github.com/rhasspy/piper), LJSpeech voice | Public domain |
+| Video music | Generated programmatically for this project | CC0 |
 
 ---
 
