@@ -16,6 +16,10 @@
 > QNX, which accepts or refuses it against explicit safety rules, and puts the robot on hold if
 > the AI keeps making mistakes or goes silent.
 
+**▶ Demo video:** [https://youtu.be/lSph-YeAaf8](https://youtu.be/lSph-YeAaf8)
+
+[![MediGuard demo video on YouTube](https://img.youtube.com/vi/lSph-YeAaf8/hqdefault.jpg)](https://youtu.be/lSph-YeAaf8)
+
 ![MediGuard digital twin connected to QNX: the robot hands a medication over at the bedside after QNX validated the mission](docs/unity-handover-qnx-connected.jpg)
 
 | QNX stops the robot: a person walks into its path (rule O1) | Controlled recovery at 30 % speed after QNX checks S1–S6 |
@@ -435,6 +439,7 @@ Everything in this project, including the demo video, is free to reuse.
 | Part | Source | License |
 |------|--------|---------|
 | Code and documentation | This repository | [MIT](LICENSE) |
+| [Demo video](https://youtu.be/lSph-YeAaf8) | Made for this project | CC BY (YouTube Creative Commons) |
 | Video voice-over | [Piper TTS](https://github.com/rhasspy/piper), LJSpeech voice | Public domain |
 | Video music | Generated programmatically for this project | CC0 |
 
