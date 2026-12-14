@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 int main(int argc, char **argv)
 {
@@ -44,7 +45,9 @@ int main(int argc, char **argv)
             if (code == PULSE_TICK && ++ticks % 10 == 0) mg_log("tick %d (%d s)", ticks, ticks / 10);
             if (freeze_after > 0 && mg_now_ms() - start > freeze_after * 1000) {
                 mg_log("FROZEN: I will never reply again");
-                for (;;) { }                              /* simulate a hung process */
+                /* Simulate a hung process WITHOUT burning the CPU: a busy loop at
+                 * priority 29 would starve your shell and sshd on a 1-CPU target. */
+                for (;;) pause();
             }
             continue;
         }

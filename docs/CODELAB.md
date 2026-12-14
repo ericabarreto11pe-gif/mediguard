@@ -11,6 +11,7 @@
 | 🎯 **Level** | you know C; no QNX experience needed |
 | 🖥 **Target** | QNX 8.0: VM (VirtualBox/VMware), QEMU, or Raspberry Pi 4 — or **simulation** on Linux/macOS to start |
 | 📦 **You get** | a working named server, a timeout-safe client, and a measured safety chain |
+| 🧰 **Tools** | macOS: `xcode-select --install` · Linux: `gcc`, `make` · QNX target: QNX SDP 8.0 (`qcc`), `ssh`/`scp` · all: `git`, `curl` |
 
 ## Contents
 
@@ -91,12 +92,24 @@ T=root@192.168.56.101           # your target
 scp build/qnx-x86_64/hello_* $T:/tmp/
 ```
 
+**On Windows** (no `make`): one script
+builds MediGuard *and* these examples:
+
+```powershell
+powershell -ExecutionPolicy Bypass `
+  -File windows\build_qnx.ps1
+```
+
 Then open **two SSH sessions** on the target
 and run the programs from `/tmp`, **as root**
 (real-time priorities need it).
 
 </td></tr>
 </table>
+
+> ℹ️ **Linux, not root?** You will see `simulation: real-time priority 29 ignored` instead of
+> `real-time priority SCHED_RR 29`. That is fine for steps 2–3: the simulation has no real-time
+> value anyway. **Windows `ssh`/`scp` to a QNX VM** may need `-c aes128-ctr -o MACs=hmac-sha2-256`.
 
 Where is the QNX code? All of it is in **one 150-line file**,
 [`qnx/common/mg_ipc_qnx.c`](../qnx/common/mg_ipc_qnx.c), behind a small interface,
@@ -173,6 +186,9 @@ server     tick 10 (1 s)
 server     tick 20 (2 s)
 ```
 
+On the QNX target, the second line reads `QNX server published: /dev/name/local/codelab_robot (chid 1)`
+and the timer line ends with `(prio 29)` instead of `(simulated)`.
+
 ✅ **Checkpoint:** one `tick` line per second. Leave it running.
 
 ---
@@ -236,12 +252,18 @@ That is exactly the escalation the MediGuard controller applies to its robot (st
 ```sh
 ls /dev/name/local/                  # codelab_robot is there: that is name_attach
 pidin -f anp | grep hello            # the prio column: 29 for the server, 30 for the client
-pidin | grep hello                   # STATE column: RECEIVE = waiting in MsgReceive,
-                                     #                REPLY   = waiting for an answer
+pidin | grep hello                   # STATE column of each thread
 ```
 
-Run `pidin | grep hello` a few times: most of the time the server is in `RECEIVE` — waiting
-costs no CPU.
+| You see | Meaning |
+|---|---|
+| server `RECEIVE` | waiting in `MsgReceive` for a message or a pulse — it costs no CPU |
+| client `NANOSLEEP` | between two pings (`usleep(200 ms)`) |
+| client `REPLY` | waiting for the server's answer: catch it with `--freeze-after` |
+
+Run it a few times: the server is almost always in `RECEIVE`. Then restart the server with
+`--freeze-after 5`: once frozen, the server never reaches `RECEIVE` again, and the client spends
+up to 30 ms in `REPLY` or `SEND` before each timeout.
 
 ---
 
@@ -279,6 +301,9 @@ scp web/* $T:/data/home/root/mediguard/web/
 ssh $T "cd /data/home/root/mediguard && ./run_qnx.sh --no-ham"
 ```
 
+📜 **Where are the logs?** In the terminal where you started `run_sim.sh` or `run_qnx.sh`: keep it
+visible, and send the commands of the next steps from **another** terminal.
+
 ✅ **Checkpoint:** http://&lt;target-ip&gt;:8080 shows the controller `ACTIVE`, and `run_qnx.sh`
 prints the priorities and the published names (`mediguard_ctrl`, `mediguard_robot`).
 
@@ -288,6 +313,9 @@ In the next steps, `GW` is the gateway address:
 GW=http://localhost:8080          # Option A
 GW=http://192.168.56.101:8080     # Option B (your target's IP)
 ```
+
+> 🪟 In **Windows PowerShell**, type `curl.exe`, not `curl` (an alias of `Invoke-WebRequest`
+> that does not understand `-XPOST`), and use `$GW="http://192.168.56.101:8080"`.
 
 ---
 
@@ -325,10 +353,12 @@ controller [ok] ctrl: robot in HOLD 204 us after the measurement
 ```
 
 🧪 **Experiment — does load slow down the alert?** Measure the same alert three times, changing
-one thing each time. `bench_latency.sh` triggers N alerts (16 s each) and prints min / avg / max:
+one thing each time. `bench_latency.sh` triggers N alerts (16 s each) and prints min / avg / max.
+It needs `sh`, `curl` and `python3`: run it from macOS/Linux, or from WSL / Git Bash on Windows.
+With `N=5`, each run takes about 1.5 minutes:
 
 ```sh
-GW=$GW N=10 ./scripts/bench_latency.sh
+GW=$GW N=5 ./scripts/bench_latency.sh
 ```
 
 On the target, stop the previous run with `slay mg_controller mg_gateway`, then start each run:
@@ -451,6 +481,7 @@ stopped (separate address spaces), and the robot came back **in HOLD**.
 | client prints `server not found, retrying` | start the server first, on the **same** machine (`ls /dev/name/local/`) |
 | `scp`/`ssh` from Windows fails with a cipher or MAC error | add `-c aes128-ctr -o MACs=hmac-sha2-256` (see [`qnx/windows/README.md`](../qnx/windows/README.md)) |
 | `curl $GW/...` times out from another machine | the VM is host-only: run `curl` on the PC that hosts it, or forward port 8080 |
+| PowerShell: `Invoke-WebRequest: A parameter cannot be found that matches parameter name 'XPOST'` | type `curl.exe` instead of `curl` |
 | latency numbers jump around | you are in simulation, or the target is a VM on a busy host: compare runs, not absolute values |
 
 ### Check your understanding
@@ -487,6 +518,17 @@ validated resume, after the safety checks, moves it again.
 * Connect the Unity digital twin and the AI assistant whose proposals QNX validates: main
   [README](../README.md), sections 5 and 6.
 * Every QNX call used in MediGuard, with its location: [`qnx/QNX_EVIDENCE.md`](../qnx/QNX_EVIDENCE.md).
+
+---
+
+### Limits of this codelab
+
+* The examples call thin `mg_*` helpers so that the same code also runs in simulation. The raw
+  QNX calls are one click away: the table of step 1, and [`mg_ipc_qnx.c`](../qnx/common/mg_ipc_qnx.c).
+* The simulation proves the logic, never the timing. Only step 6 on a QNX target says something
+  about real time, and a VM shares its CPU with the host: compare runs, do not quote absolutes.
+* HAM (step 7) needs an SDP that ships `ha/ham.h`; without it, the same supervisor uses its
+  internal fallback, with the same behaviour.
 
 ---
 
