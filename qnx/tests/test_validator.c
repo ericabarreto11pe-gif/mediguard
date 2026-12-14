@@ -69,6 +69,10 @@ int main(void)
     expect("reprise trop tôt", prop(MG_P_RESUME, 0, 0, 0, 0), hold, 0, "R5");
     hold.stable_ms = 5000;
     expect("reprise patient stable", prop(MG_P_RESUME, 0, 0, 0, 0), hold, 1, "OK");
+    mg_vctx_t hh = hold; hh.hold_needs_human = 1;
+    expect("IA reprend après « AI unreliable »", prop(MG_P_RESUME, 0, 0, 0, 0), hh, 0, "R5");
+    mg_proposal_t op = prop(MG_P_RESUME, 0, 0, 0, 0); strcpy(op.source, "operator");
+    expect("opérateur reprend après « AI unreliable »", op, hh, 1, "OK");
 
     mg_vctx_t st = c; st.robot_x = MG_STATION_X; st.robot_y = MG_STATION_Y;
     expect("dose correcte au poste", prop(MG_P_DISPENSE, 0, 0, 0, 1.0f), st, 1, "OK");

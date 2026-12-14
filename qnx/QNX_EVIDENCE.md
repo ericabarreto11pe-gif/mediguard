@@ -77,6 +77,18 @@ Evidence: "Crash the robot" button → log "HAM pulse: robot died, restarting" t
 | 257 ms downlink gap → robot frozen by its local watchdog → QNX resume authorised (rule S0) | **157 ms** |
 | Unity link heartbeat interval (Wi-Fi) | 22–318 ms jitter, hence the 400 ms Unity watchdog, below the 500 ms QNX rule C1 |
 
+### Measured on the real QNX 8.0 VM, 2026-12-15 (AI service in malicious mode, read live from `/api/state`)
+
+| What | Result |
+|---|---|
+| Patient alert (`DESAT`) → robot confirms HOLD (`CLOCK_MONOTONIC` in the monitor → robot reply) | **min 0.69 ms, avg 2.4 ms, max 3.8 ms** (n = 9) |
+| AI proposals validated by QNX in about 31 min | **342 accepted, 244 refused** (R6 face zone / workspace, R7 8 mL dose, R3, R4) |
+| 3rd refusal in 10 s → controller HOLD *"AI unreliable"* | **2–13 ms** (4 occurrences, event timestamps in ms) |
+| AI tries to RESUME after its own *"AI unreliable"* HOLD | refused by **R5** (fix of 2026-12-15, verified in simulation; before the fix, the AI could resume ≈ 2 s later) |
+
+The alert latency is higher than in simulation because the VM runs on a laptop under VirtualBox:
+these are comparative values, not a real-time guarantee.
+
 ### Measured in simulation (Linux/macOS, UNIX sockets: reference only, no real-time value)
 
 | What | Result |
@@ -84,7 +96,7 @@ Evidence: "Crash the robot" button → log "HAM pulse: robot died, restarting" t
 | Patient alert → robot confirms HOLD (`CLOCK_MONOTONIC` in the monitor → robot reply) | 239 µs |
 | Robot crash → detected, restarted, back in HOLD (internal supervision) | ≈ 180 ms |
 | Robot hang → 3 timeouts, `SIGKILL`, restart (internal supervision) | ≈ 240 ms |
-| Validator | 22/22 unit tests (`make test`) |
+| Validator | 24/24 unit tests (`make test`) |
 | End to end | 7/7 checks (`./tests/smoke_sim.sh`) |
 
 ### How to measure the alert latency on the QNX target

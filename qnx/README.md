@@ -51,7 +51,7 @@ Messages only flow **downward** (monitor → controller → robot; gateway → c
 | R2 | monitor and robot available |
 | R3 | patient in critical alert → only HOLD is allowed |
 | R4 | in HOLD, a validated RESUME is required first |
-| R5 | RESUME only if the patient has been stable for 3 s |
+| R5 | RESUME only if the patient has been stable for 3 s; never by the AI after an *AI unreliable* / *AI silent* HOLD or a human stop |
 | R6 | target inside the workspace, outside the face zone, path not crossing it, speed ≤ 120 mm/s |
 | R7 | dose ≤ 2 mL, total ≤ 6 mL / 10 min, at the infusion station, patient stable |
 | R8 | no more than 5 proposals per second |
@@ -72,7 +72,7 @@ python3 ai/ai_service.py             # in a 2nd terminal: the simulated AI
 Tests:
 
 ```sh
-make test                  # 22 validator tests
+make test                  # 24 validator tests
 ./tests/smoke_sim.sh       # end to end: alert, robot crash and hang, monitor crash
 ```
 

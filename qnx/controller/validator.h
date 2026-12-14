@@ -18,6 +18,7 @@ typedef struct {
     float   robot_x, robot_y;
     float   dose_in_window_ml;   /* déjà administré sur la fenêtre glissante */
     int     proposals_last_s;    /* débit de propositions */
+    int     hold_needs_human;    /* HOLD posé par un humain ou à cause de l'IA */
 } mg_vctx_t;
 
 /* Renvoie 1 si acceptée, 0 si refusée ; v->rule et v->reason expliquent. */

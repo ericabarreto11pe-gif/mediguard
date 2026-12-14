@@ -155,7 +155,7 @@ AI is good at planning, but it can be wrong, slow, or manipulated. In a hospital
 |------|--------------------------------------|
 | R1 | **freshness**: the AI decided on a state less than 4 s old, and the patient has not changed since |
 | R3 | patient in critical alert → only HOLD is allowed |
-| R4 / R5 | after a HOLD, RESUME only once the patient has been stable for 3 s |
+| R4 / R5 | after a HOLD, RESUME only once the patient has been stable for 3 s; the AI can never lift a HOLD it caused (*AI unreliable*, *AI silent*) or a human stop: only an operator can |
 | R6 | target inside the workspace, outside the **patient's face zone**, path not crossing it, speed ≤ 120 mm/s |
 | R7 | dose ≤ 2 mL per command, ≤ 6 mL per 10 min, only at the infusion station, only if the patient is stable |
 | R8 | no more than 5 proposals per second |
@@ -186,7 +186,7 @@ python3 ai/ai_service.py --gateway http://<qnx-ip>:8080 --backend ollama --model
 ```
 
 Details: [`qnx/README.md`](qnx/README.md), rules in [`qnx/controller/validator.c`](qnx/controller/validator.c),
-22 unit tests in `qnx/tests/test_validator.c`.
+24 unit tests in `qnx/tests/test_validator.c`.
 
 ## 6. Run it step by step
 
@@ -303,7 +303,7 @@ fault injection, live status and the QNX event log.
   ```sh
   cd qnx
   ./scripts/run_sim.sh        # builds and starts everything, then open http://localhost:8080
-  make test                   # 22 unit tests of the safety validator
+  make test                   # 24 unit tests of the safety validator
   ./tests/smoke_sim.sh        # end-to-end: patient alert, robot crash and hang, monitor crash
   ```
 
@@ -365,10 +365,17 @@ only accepts the resume once its checks S1–S6 are all green.
   `LOAD → MOVE_PATH DELIVERY → RELEASE → MOVE_PATH RETURN → COMPLETED`.
 * A 257 ms downlink gap froze the robot on its local watchdog; QNX authorised the resume
   (rule S0) in **157 ms**.
-* In simulation (reference only, no real-time value): patient alert → robot in HOLD in **239 µs**;
-  robot crash recovered in ≈ 180 ms, robot hang (detect, kill, restart) in ≈ 240 ms.
-* AI validation: 22/22 validator unit tests pass (`make test`); a malicious AI is refused by R6/R7
-  and put on hold after 3 refusals in 10 s (section 5).
+
+**Run of 2026-12-15, malicious AI connected to the QNX 8.0 VM:**
+
+* Patient alert → robot in HOLD: **min 0.69 ms, avg 2.4 ms, max 3.8 ms** over 9 measures.
+* **342 AI proposals accepted, 244 refused** (R6 patient's face zone and workspace, R7 8 mL dose);
+  3rd refusal in 10 s → HOLD *"AI unreliable"* in **2–13 ms**.
+* An *"AI unreliable"* HOLD can now only be lifted by a human (rule R5): the AI's own RESUME is refused.
+
+In simulation (reference only, no real-time value): patient alert → robot in HOLD in **239 µs**;
+robot crash recovered in ≈ 180 ms, robot hang (detect, kill, restart) in ≈ 240 ms.
+AI validation: 24/24 validator unit tests pass (`make test`).
 
 How to reproduce the latency measure on the target: `GW=http://<ip>:8080 N=10 ./scripts/bench_latency.sh`
 (see [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md) §6).

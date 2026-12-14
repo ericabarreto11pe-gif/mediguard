@@ -45,6 +45,7 @@ static int64_t g_start_ms;
 
 static int  g_state = MG_CS_STARTING;
 static char g_hold_reason[96] = "startup";
+static int  g_hold_human;          /* 1 : seul un humain peut lever le HOLD */
 
 /* patient */
 static mg_vitals_msg_t g_vit;
@@ -196,11 +197,19 @@ static void enter_hold(const char *reason)
     robot_cmd(MG_ROP_HOLD, 0, 0, 0, 0);
 }
 
+/* HOLD que seul un humain peut lever (arrêt opérateur, IA peu fiable ou muette). */
+static void enter_hold_human(const char *reason)
+{
+    enter_hold(reason);
+    g_hold_human = 1;
+}
+
 static void go_active(const char *who)
 {
     if (robot_cmd(MG_ROP_RESUME, 0, 0, 0, 0) < 0) return;
     g_state = MG_CS_ACTIVE;
     g_hold_reason[0] = 0;
+    g_hold_human = 0;
     ev(3, "ctrl", "ACTIVE (resumed by: %s)", who);
 }
 
@@ -304,6 +313,7 @@ static mg_verdict_t decide(mg_proposal_t *p)
     c.robot_y = g_rs.y;
     c.dose_in_window_ml = dose_in_window(now);
     c.proposals_last_s = is_ai ? proposals_last_second(now) : 0;
+    c.hold_needs_human = g_hold_human;
 
     mg_verdict_t v;
     memset(&v, 0, sizeof v);
@@ -325,7 +335,8 @@ static mg_verdict_t decide(mg_proposal_t *p)
             }
             break;
         case MG_P_HOLD:
-            enter_hold(is_ai ? "HOLD requested by the AI" : "HOLD requested by the operator");
+            if (is_ai) enter_hold("HOLD requested by the AI");
+            else enter_hold_human("HOLD requested by the operator");
             break;
         case MG_P_RESUME:
             if (g_state == MG_CS_HOLD) go_active(p->source);
@@ -353,7 +364,7 @@ static mg_verdict_t decide(mg_proposal_t *p)
             for (int i = 0; i < MG_REJECT_STREAK; i++)
                 if (g_reject_t[i] && now - g_reject_t[i] < MG_REJECT_WINDOW_MS) recent++;
             if (recent >= MG_REJECT_STREAK && g_state == MG_CS_ACTIVE) {
-                enter_hold("AI unreliable: 3 refusals in 10 s");
+                enter_hold_human("AI unreliable: 3 refusals in 10 s");
                 memset(g_reject_t, 0, sizeof g_reject_t);
             }
         }
@@ -399,7 +410,7 @@ static void handle_inject(int rcvid, int op)
         robot_cmd(MG_ROP_HANG, 0, 0, 0, 0);
         break;
     case MG_INJ_HOLD:
-        enter_hold("stop requested by the operator");
+        enter_hold_human("stop requested by the operator");
         break;
     case MG_INJ_RESUME: {
         /* L'opérateur passe par les mêmes règles que l'IA. */
@@ -514,7 +525,7 @@ static void tick(void)
     if (g_ai_active && now - g_ai_last_ms > MG_AI_SILENCE_MS) {
         g_ai_active = 0;
         ev(2, "ai", "AI silent for %d s", MG_AI_SILENCE_MS / 1000);
-        if (g_state == MG_CS_ACTIVE) enter_hold("AI silent: timeout");
+        if (g_state == MG_CS_ACTIVE) enter_hold_human("AI silent: timeout");
     }
 
     /* Démarrage : actif dès que tout est prêt et le patient stable. */

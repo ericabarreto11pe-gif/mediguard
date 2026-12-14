@@ -92,6 +92,10 @@ int mg_validate(const mg_proposal_t *p, const mg_vctx_t *c, mg_verdict_t *v)
     if (p->cmd == MG_P_RESUME) {
         if (c->ctrl_state != MG_CS_HOLD)
             return verdict(v, 1, "OK", "already active");
+        /* Une IA ne lève jamais un HOLD qu'elle a provoqué ni un arrêt humain. */
+        if (c->hold_needs_human && !strcmp(p->source, "ia"))
+            return verdict(v, 0, "R5", "HOLD set by a human or caused by the AI: "
+                                       "only a human operator can resume");
         if (c->alert != 0 || c->stable_ms < MG_RESUME_STABLE_MS)
             return verdict(v, 0, "R5", "patient stable for only %lld ms (min %d)",
                            (long long)c->stable_ms, MG_RESUME_STABLE_MS);
