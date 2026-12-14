@@ -36,6 +36,7 @@
 8. [Results measured on the real QNX target](#8-results-measured-on-the-real-qnx-target)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Repository map](#10-repository-map)
+11. [Future work](#11-future-work)
 
 ---
 
@@ -409,6 +410,17 @@ qnx/                       QNX 8.0 safety controller (C)
 Robot state machine (Unity): `IDLE → GO_TO_CABINET → PICK → VERIFY → DELIVER → HANDOVER → RETURN → IDLE`,
 and `SAFE_STOP` from any state. In QNX mode each step starts only on the matching QNX command, and
 the robot leaves `SAFE_STOP` only on a QNX `RESUME`. Beacon: green = idle, orange = mission, red = safety stop.
+
+## 11. Future work
+
+* **Patient selection in the web robot console**: today missions are chosen from the Unity nurse
+  station (or the React Command Center); the console at `/console.html` always launches the
+  default mission.
+* **HAM** on an SDP that ships its headers, instead of the internal supervision fallback.
+* **Real hardware**: the same QNX binaries on a Raspberry Pi 4 or an x86 board, with the
+  latency comparison of [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md) §6 under CPU load.
+* **Hospital integration**: prescriptions and patient identities from the hospital information
+  system (HL7 / FHIR) instead of the built-in demo ward.
 
 ---
 
