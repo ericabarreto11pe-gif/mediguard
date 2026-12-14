@@ -539,7 +539,8 @@ namespace MediGuard.Network
             if (robot.CurrentMission != null && robot.CurrentMission.missionId == id) return;
             if (status != "VALIDATED" && status != "LOADING") return;
 
-            // Map the QNX room back to a Unity room; unknown rooms go to the first room
+            // Map the QNX room back to a Unity room. A mission without a known room (web console
+            // "Launch mission") goes to the patient selected at the nurse station, else the first room.
             string qnxRoom = mission.Str("room");
             RoomInfo room = null;
             foreach (var pair in roomMap)
@@ -547,6 +548,7 @@ namespace MediGuard.Network
                 var kv = pair.Split(':');
                 if (kv.Length == 2 && kv[1] == qnxRoom) room = RoomInfo.ForPatient(PatientOfRoom(kv[0]));
             }
+            if (!room) room = RoomInfo.ForPatient(MediGuard.UI.HudSelection.PatientId);
             if (!room && RoomInfo.All.Count > 0) room = RoomInfo.All[0];
             if (!room) return;
             var rec = MediGuard.Data.HospitalData.Find(room.patient.patientId);
