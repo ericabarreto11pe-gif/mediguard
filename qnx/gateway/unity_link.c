@@ -349,14 +349,28 @@ static void latch(const char *rule, const char *reason, int estop, int tell_ctrl
 /* ------------------------------------------------------------------ */
 /* Règles colis (P1..P5) et lien (C1)                                   */
 /* ------------------------------------------------------------------ */
-static void set_payload(const char *st, const char *sev)
+static int set_payload(const char *st, const char *sev)
 {
-    if (!strcmp(st, p_status)) return;
+    if (!strcmp(st, p_status)) return 0;
     p_status = st;
     p_sev = sev;
     char m[48];
     snprintf(m, sizeof m, "payload %s", st);
     u_event(!strcmp(sev, "CRITICAL") ? 2 : !strcmp(sev, "WARNING") ? 1 : 0, "payload", m);
+    return 1;
+}
+
+/* Colis en danger alors que le robot est DÉJÀ arrêté (arrêt opérateur, perte
+ * de lien...) : transitions() n'émet une alerte qu'au passage vers l'arrêt,
+ * donc on signale ici la nouvelle cause, une seule fois par changement. */
+static void payload_alert(int changed, const char *rule, const char *reason)
+{
+    if (changed && is_locked(u_state)) {
+        u_alert("CRITICAL", rule, "SAFE_HOLD", reason);
+        char m[160];
+        snprintf(m, sizeof m, "SAFE_HOLD [%s] %s (robot already stopped)", rule, reason);
+        u_event(2, "qnx", m);
+    }
 }
 
 static void classify_payload(int64_t now)
@@ -368,15 +382,15 @@ static void classify_payload(int64_t now)
     if (now - p_seq_change > P_FROZEN_MS)
         latch("P5", "Payload sensor frozen: unknown = dangerous", 0, 1);
     else if (!p_attached && p_on_ground) {
-        set_payload("DROPPED", "CRITICAL");
+        payload_alert(set_payload("DROPPED", "CRITICAL"), "P3", "Payload dropped: human intervention required");
         latch("P3", "Payload dropped: human intervention required", 0, 1);
     } else if (!p_attached || now - p_last_detected > P_LOST_MS) {
-        set_payload("LOST", "CRITICAL");
+        payload_alert(set_payload("LOST", "CRITICAL"), "P4", "Payload lost during the mission");
         latch("P4", "Payload lost during the mission", 0, 1);
     } else if (p_slip > P_SLIP_MM) {
         char r[96];
         snprintf(r, sizeof r, "Payload slipping (%.0f mm): stopping before it falls", p_slip);
-        set_payload("SLIPPING", "CRITICAL");
+        payload_alert(set_payload("SLIPPING", "CRITICAL"), "P2", r);
         latch("P2", r, 0, 1);
     } else if (p_tilt > P_TILT_DEG || p_grip < P_GRIP_MIN_N)
         set_payload("UNSTABLE", "WARNING");
