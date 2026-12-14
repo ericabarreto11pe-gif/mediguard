@@ -636,6 +636,8 @@ static int jbool(const char *js, const char *key)
     return p && !strncmp(p, "true", 4);
 }
 
+static void fault_request(int id, const char *type, const char *js);
+
 static void handle_line(const char *js)
 {
     int64_t now = mg_now_ms();
@@ -704,6 +706,8 @@ static void handle_line(const char *js)
     } else if (!strcmp(type, "recovery_action")) {
         resecure();
         u_verdict(id, type, 1, "OK", "Payload re-secure requested", NULL);
+    } else if (!strcmp(type, "fault_inject") || !strcmp(type, "fault_clear")) {
+        fault_request(id, type, js);
     } else if (type[0] && id >= 0) {
         u_verdict(id, type, 0, "R0", "Unknown message type", NULL);
     }
@@ -737,6 +741,64 @@ static void read_unity(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Pannes de laboratoire (PROTOCOL.md : fault_inject / fault_clear)    */
+/* ------------------------------------------------------------------ */
+static const char *const LAB_FAULTS[] = {
+    "PACKAGE_UNSTABLE", "PACKAGE_DROP", "PACKAGE_LOST", "SENSOR_FREEZE", "OBSTACLE", "UNITY_CRASH"
+};
+#define N_LAB_FAULTS (int)(sizeof LAB_FAULTS / sizeof LAB_FAULTS[0])
+static int u_fault_on[N_LAB_FAULTS];
+
+static int lab_fault_index(const char *f)
+{
+    for (int i = 0; i < N_LAB_FAULTS; i++) if (!strcmp(f, LAB_FAULTS[i])) return i;
+    return -1;
+}
+
+/* Ordonne à Unity de rendre la panne physique ; QNX la voit ensuite dans la
+ * télémétrie et applique ses règles (P1..P5, O1). */
+static void fault_apply(const char *fault, int active)
+{
+    int k = lab_fault_index(fault);
+    if (k >= 0) u_fault_on[k] = active;
+    u_begin(&u_out, "fault_apply");
+    sb_add(&u_out, ",\"fault\":");
+    sb_str(&u_out, fault);
+    sb_add(&u_out, ",\"active\":%s", active ? "true" : "false");
+    u_end(&u_out);
+    char m[64];
+    snprintf(m, sizeof m, "Unity fault %s %s", fault, active ? "on" : "off");
+    u_event(1, "panne", m);
+}
+
+/* Demande venue du jumeau Unity (barre FAULT INJECTION). */
+static void fault_request(int id, const char *type, const char *js)
+{
+    char f[24];
+    json_str(js, "fault", f, sizeof f);
+    if (!strcmp(type, "fault_inject")) {
+        if (!strcmp(f, "COMM_LOSS") || !strcmp(f, "NETWORK_DELAY")) {
+            /* Panne réseau : appliquée par Unity lui-même, QNX la journalise. */
+            u_verdict(id, type, 1, "LAB", "Network fault logged", NULL);
+            char m[64];
+            snprintf(m, sizeof m, "Unity fault %s on", f);
+            u_event(1, "panne", m);
+        } else if (lab_fault_index(f) < 0) {
+            u_verdict(id, type, 0, "R0", "Unknown fault", NULL);
+        } else {
+            u_verdict(id, type, 1, "LAB", "Fault injected", NULL);
+            fault_apply(f, 1);
+        }
+    } else {                                    /* fault_clear */
+        int all = !f[0] || !strcmp(f, "ALL");
+        if (!all && lab_fault_index(f) < 0) { u_verdict(id, type, 0, "R0", "Unknown fault", NULL); return; }
+        u_verdict(id, type, 1, "LAB", "Fault cleared", NULL);
+        for (int k = 0; k < N_LAB_FAULTS; k++)
+            if (u_fault_on[k] && (all || !strcmp(f, LAB_FAULTS[k]))) fault_apply(LAB_FAULTS[k], 0);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Demandes de l'interface web (POST /api/unity)                        */
 /* ------------------------------------------------------------------ */
 static void process_web(void)
@@ -760,16 +822,7 @@ static void process_web(void)
         else if (!strcmp(op[i], "RESUME")) recovery_request(-1, "recovery_request", "RESUME", 1, "web");
         else if (!strcmp(op[i], "ABORT_RETURN")) recovery_request(-1, "recovery_request", "ABORT_RETURN", 1, "web");
         else if (!strcmp(op[i], "HOLD")) { latch("OP1", "Operator stop (web UI)", 0, 1); transitions(mg_now_ms()); }
-        else if (!strcmp(op[i], "FAULT")) {
-            u_begin(&u_out, "fault_apply");
-            sb_add(&u_out, ",\"fault\":");
-            sb_str(&u_out, fault[i]);
-            sb_add(&u_out, ",\"active\":%s", act[i] ? "true" : "false");
-            u_end(&u_out);
-            char m[256];
-            snprintf(m, sizeof m, "Unity fault %s %s", fault[i], act[i] ? "on" : "off");
-            u_event(1, "panne", m);
-        }
+        else if (!strcmp(op[i], "FAULT")) fault_apply(fault[i], act[i]);
     }
 }
 
@@ -851,6 +904,7 @@ static void new_session(int fd)
     u_link_since = 0;
     u_have_robot = 0;
     u_have_payload = 0;
+    memset(u_fault_on, 0, sizeof u_fault_on);
     u_obstacle = u_paused_obstacle = 0;
     u_first_poll = 1;
     snprintf(u_prev_state, sizeof u_prev_state, "STARTING");   /* RESUME dès le premier état libre */
