@@ -1,7 +1,7 @@
 /*
- * MediGuard - « L'IA propose, QNX décide ».
- * Validation déterministe de chaque proposition de l'IA.
- * Fonction pure (sans E/S) : testée unitairement dans tests/.
+ * MediGuard - "The AI proposes, QNX decides".
+ * Deterministic validation of every AI proposal.
+ * Pure function (no I/O): unit-tested in tests/.
  */
 #ifndef MG_VALIDATOR_H
 #define MG_VALIDATOR_H
@@ -13,21 +13,21 @@ typedef struct {
     int     ctrl_state;          /* MG_CS_* */
     int     monitor_ok, robot_ok;
     int     alert;               /* 0, 1, 2 */
-    int64_t alert_change_ms;     /* dernier changement de niveau d'alerte */
-    int64_t stable_ms;           /* durée de stabilité du patient */
+    int64_t alert_change_ms;     /* last change of alert level */
+    int64_t stable_ms;           /* how long the patient has been stable */
     float   robot_x, robot_y;
-    float   dose_in_window_ml;   /* déjà administré sur la fenêtre glissante */
-    int     proposals_last_s;    /* débit de propositions */
-    int     hold_needs_human;    /* HOLD posé par un humain ou à cause de l'IA */
+    float   dose_in_window_ml;   /* already given over the sliding window */
+    int     proposals_last_s;    /* proposal rate */
+    int     hold_needs_human;    /* HOLD set by a human or caused by the AI */
 } mg_vctx_t;
 
-/* Renvoie 1 si acceptée, 0 si refusée ; v->rule et v->reason expliquent. */
+/* Returns 1 if accepted, 0 if refused; v->rule and v->reason explain why. */
 int mg_validate(const mg_proposal_t *p, const mg_vctx_t *c, mg_verdict_t *v);
 
 const char *mg_prop_cmd_name(int cmd);
 int         mg_prop_cmd_parse(const char *s);
 
-/* Le segment [a,b] traverse-t-il le rectangle interdit ? */
+/* Does the segment [a,b] cross the forbidden rectangle? */
 int mg_segment_hits_zone(float ax, float ay, float bx, float by);
 
 #endif

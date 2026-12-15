@@ -23,7 +23,7 @@ static int in_zone(float x, float y)
     return x >= MG_FZ_XMIN && x <= MG_FZ_XMAX && y >= MG_FZ_YMIN && y <= MG_FZ_YMAX;
 }
 
-/* Échantillonnage du segment tous les 2 mm : simple et suffisant ici. */
+/* Sample the segment every 2 mm: simple and good enough here. */
 int mg_segment_hits_zone(float ax, float ay, float bx, float by)
 {
     float dx = bx - ax, dy = by - ay;
@@ -53,21 +53,21 @@ static int verdict(mg_verdict_t *v, int ok, const char *rule, const char *fmt, .
 
 int mg_validate(const mg_proposal_t *p, const mg_vctx_t *c, mg_verdict_t *v)
 {
-    /* R0 : commande connue et valeurs numériques valides */
+    /* R0: known command and valid numeric values */
     if (p->cmd < 0 || p->cmd >= MG_P_UNKNOWN)
         return verdict(v, 0, "R0", "unknown command");
     if (!isfinite(p->x) || !isfinite(p->y) || !isfinite(p->speed) || !isfinite(p->dose_ml))
         return verdict(v, 0, "R0", "invalid numeric value");
 
-    /* HOLD est toujours accepté : aller vers l'état sûr ne se discute pas. */
+    /* HOLD is always accepted: going to the safe state is not up for debate. */
     if (p->cmd == MG_P_HOLD)
         return verdict(v, 1, "OK", "safe stop requested");
 
-    /* R8 : débit - une IA qui s'emballe est refusée */
+    /* R8: rate - a runaway AI is refused */
     if (c->proposals_last_s > 5)
         return verdict(v, 0, "R8", "too many proposals (%d/s)", c->proposals_last_s);
 
-    /* R1 : fraîcheur - l'IA doit avoir décidé sur un état récent */
+    /* R1: freshness - the AI must have decided on a recent state */
     int64_t age = c->now_ms - p->basis_ms;
     if (p->basis_ms <= 0 || age > MG_STALE_MS || age < -1000)
         return verdict(v, 0, "R1", "stale proposal (state is %lld ms old, max %d)",
@@ -78,21 +78,21 @@ int mg_validate(const mg_proposal_t *p, const mg_vctx_t *c, mg_verdict_t *v)
     if (p->cmd == MG_P_WAIT)
         return verdict(v, 1, "OK", "wait (AI heartbeat)");
 
-    /* R2 : capteurs et actionneur disponibles */
+    /* R2: sensors and actuator available */
     if (!c->monitor_ok)
         return verdict(v, 0, "R2", "patient monitor unavailable");
     if (!c->robot_ok)
         return verdict(v, 0, "R2", "robot unavailable");
 
-    /* R3 : patient en alerte critique -> aucune action */
+    /* R3: patient in critical alert -> no action */
     if (c->alert >= 2)
         return verdict(v, 0, "R3", "patient in critical alert: only HOLD is allowed");
 
-    /* R5 : reprise */
+    /* R5: resume */
     if (p->cmd == MG_P_RESUME) {
         if (c->ctrl_state != MG_CS_HOLD)
             return verdict(v, 1, "OK", "already active");
-        /* Une IA ne lève jamais un HOLD qu'elle a provoqué ni un arrêt humain. */
+        /* An AI never lifts a HOLD it caused, nor a human stop. */
         if (c->hold_needs_human && !strcmp(p->source, "ia"))
             return verdict(v, 0, "R5", "HOLD set by a human or caused by the AI: "
                                        "only a human operator can resume");
@@ -102,12 +102,12 @@ int mg_validate(const mg_proposal_t *p, const mg_vctx_t *c, mg_verdict_t *v)
         return verdict(v, 1, "OK", "resume allowed");
     }
 
-    /* R4 : en HOLD, il faut une reprise validée avant d'agir */
+    /* R4: in HOLD, a validated resume is needed before acting */
     if (c->ctrl_state != MG_CS_ACTIVE)
         return verdict(v, 0, "R4", "robot in HOLD: a validated RESUME is required");
 
     if (p->cmd == MG_P_MOVE) {
-        /* R6 : enveloppe de mouvement */
+        /* R6: motion envelope */
         if (p->x < MG_WS_XMIN || p->x > MG_WS_XMAX || p->y < MG_WS_YMIN || p->y > MG_WS_YMAX)
             return verdict(v, 0, "R6", "target (%.0f,%.0f) outside the workspace", p->x, p->y);
         if (in_zone(p->x, p->y))

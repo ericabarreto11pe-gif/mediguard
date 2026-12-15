@@ -1,12 +1,12 @@
 #!/bin/sh
-# MediGuard - lancement sur la cible QNX 8.0 (à exécuter SUR la cible, en root).
-#   ./run_qnx.sh            supervision par HAM si disponible
-#   ./run_qnx.sh --no-ham   force le repli interne
-# Les fichiers sont attendus dans le dossier de ce script (voir deploy_qnx.sh).
+# MediGuard - start on the QNX 8.0 target (run ON the target, as root).
+#   ./run_qnx.sh            HAM supervision if available
+#   ./run_qnx.sh --no-ham   forces the internal fallback
+# The files are expected in this script's folder (see deploy_qnx.sh).
 D=$(cd "$(dirname "$0")" && pwd)
 cd "$D" || exit 1
 
-# 1. HAM : le démarrer s'il est présent mais pas lancé
+# 1. HAM: start it if it is installed but not running
 if [ "$1" != "--no-ham" ]; then
     if pidin -f a | grep -q '[h]am'; then
         echo "HAM already running"
@@ -17,13 +17,13 @@ if [ "$1" != "--no-ham" ]; then
     fi
 fi
 
-# 2. Contrôleur (priorité 29) : lance et supervise robot et moniteur
+# 2. Controller (priority 29): starts and supervises the robot and the monitor
 ./mg_controller $1 \
     --robot-cmd "$D/mg_robot" \
     --monitor-cmd "$D/mg_monitor" &
 sleep 1
 
-# 3. Passerelle (priorité basse 10) : web :8080 + lien Unity :9090
+# 3. Gateway (low priority 10): web :8080 + Unity link :9090
 ./mg_gateway --port 8080 --unity-port 9090 --www "$D/web" &
 sleep 1
 

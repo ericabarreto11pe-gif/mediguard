@@ -1,8 +1,8 @@
 #!/bin/sh
-# MediGuard - lance toute la chaîne en simulation (Linux/macOS, sans QNX).
-#   ./scripts/run_sim.sh            puis ouvrir http://localhost:8080
+# MediGuard - starts the whole chain in simulation (Linux/macOS, without QNX).
+#   ./scripts/run_sim.sh            then open http://localhost:8080
 #   PORT=9000 ./scripts/run_sim.sh
-# Le contrôleur lance et supervise lui-même le robot et le moniteur.
+# The controller itself starts and supervises the robot and the monitor.
 set -e
 cd "$(dirname "$0")/.."
 make -s sim
@@ -28,8 +28,8 @@ sleep 0.5
 GW=$!
 
 echo ""
-echo "  MediGuard (simulation) : http://localhost:$PORT"
-echo "  IA : python3 ai/ai_service.py --gateway http://localhost:$PORT"
-echo "  Ctrl+C pour tout arrêter."
+echo "  MediGuard (simulation): http://localhost:$PORT"
+echo "  AI: python3 ai/ai_service.py --gateway http://localhost:$PORT"
+echo "  Ctrl+C to stop everything."
 echo ""
 wait $CTRL

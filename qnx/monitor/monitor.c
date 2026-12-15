@@ -1,16 +1,16 @@
 /*
- * MediGuard - moniteur patient (mg_monitor).
+ * MediGuard - patient monitor (mg_monitor).
  *
- * Simule les signes vitaux (FC, SpO2, PA) et les envoie au contrôleur à
- * 20 Hz par MsgSend. Le rythme est donné par un timer QNX qui livre un
- * pulse : pas de sleep(), pas de dérive.
+ * Simulates the vital signs (HR, SpO2, BP) and sends them to the
+ * controller at 20 Hz with MsgSend. The pace comes from a QNX timer that
+ * delivers a pulse: no sleep(), no drift.
  *
- * Options :
- *   --period MS        période d'échantillonnage (défaut 50)
- *   --desat-at S       déclenche une désaturation après S secondes
- *   --crash-after S    plante après S secondes (injection de panne)
- *   --hang-after S     se fige après S secondes
- *   --prio N           priorité temps réel (défaut 30)
+ * Options:
+ *   --period MS        sampling period (default 50)
+ *   --desat-at S       triggers a desaturation after S seconds
+ *   --crash-after S    crashes after S seconds (fault injection)
+ *   --hang-after S     freezes after S seconds
+ *   --prio N           real-time priority (default 30)
  */
 #include "mg_common.h"
 #include "mg_ipc.h"
@@ -29,7 +29,7 @@ typedef struct {
 
 static float noise(float amp) { return amp * ((float)rand() / (float)RAND_MAX * 2.0f - 1.0f); }
 
-/* Profil de désaturation : chute 3 s, plateau 6 s, récupération 4 s. */
+/* Desaturation profile: 3 s fall, 6 s plateau, 4 s recovery. */
 static float desat_spo2(desat_t *d, int64_t now)
 {
     if (!d->active) return 97.5f;
@@ -59,7 +59,7 @@ int main(int argc, char **argv)
     mg_lock_memory();
     srand((unsigned)getpid());
 
-    /* Le moniteur a son propre canal uniquement pour recevoir son timer. */
+    /* The monitor has its own channel only to receive its timer. */
     char myname[32];
     snprintf(myname, sizeof myname, "mediguard_mon_%d", (int)getpid());
     mg_server_t *self = mg_server_create(myname);
@@ -105,14 +105,14 @@ int main(int argc, char **argv)
         hr_drift += noise(0.3f);
         if (hr_drift > 4) hr_drift = 4;
         if (hr_drift < -4) hr_drift = -4;
-        /* tachycardie réflexe pendant la désaturation */
+        /* reflex tachycardia during the desaturation */
         float hr_boost = desat.active ? (97.5f - spo2) * 2.2f : 0.0f;
         m.hr = 74.0f + hr_drift + hr_boost + noise(1.0f);
         m.spo2 = spo2 + noise(0.4f);
         m.sys = 121.0f + noise(2.0f) - (desat.active ? 10.0f : 0.0f);
         m.dia = 79.0f + noise(1.5f);
         m.scenario = desat.active;
-        m.t_sample_ns = mg_now_ns();       /* horodatage de la mesure */
+        m.t_sample_ns = mg_now_ns();       /* timestamp of the measurement */
 
         mg_vitals_reply_t r;
         if (mg_send(coid, &m, sizeof m, &r, sizeof r, 100) != 0) {

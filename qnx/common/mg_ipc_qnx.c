@@ -1,6 +1,6 @@
 /*
- * MediGuard - messagerie native QNX (micro-noyau Neutrino, QNX SDP 8.0).
- * Compilé uniquement avec -DMG_QNX.
+ * MediGuard - native QNX message passing (Neutrino microkernel, QNX SDP 8.0).
+ * Built only with -DMG_QNX.
  */
 #ifdef MG_QNX
 #include "mg_ipc.h"
@@ -20,15 +20,15 @@
 
 struct mg_server {
     name_attach_t *att;
-    int            self_coid;   /* connexion latérale pour les pulses de timer */
+    int            self_coid;   /* side connection for timer pulses */
 };
 
 mg_server_t *mg_server_create(const char *name)
 {
     mg_server_t *s = calloc(1, sizeof *s);
     if (!s) return NULL;
-    /* name_attach crée le canal (avec _NTO_CHF_DISCONNECT / _NTO_CHF_UNBLOCK)
-     * et publie le nom sous /dev/name/local/<name>. */
+    /* name_attach creates the channel (with _NTO_CHF_DISCONNECT / _NTO_CHF_UNBLOCK)
+     * and publishes the name under /dev/name/local/<name>. */
     s->att = name_attach(NULL, name, 0);
     if (!s->att) {
         mg_log("name_attach(%s): %s", name, strerror(errno));
@@ -56,8 +56,8 @@ int mg_server_add_timer(mg_server_t *s, int period_ms, int code)
         s->self_coid = ConnectAttach(0, 0, s->att->chid, _NTO_SIDE_CHANNEL, 0);
         if (s->self_coid == -1) return -1;
     }
-    /* Le pulse du timer est livré à la priorité du thread serveur : une
-     * échéance de sécurité n'est pas retardée par des tâches moins urgentes. */
+    /* The timer pulse is delivered at the server thread's priority: a
+     * safety deadline is not delayed by less urgent work. */
     struct sched_param sp;
     int policy;
     pthread_getschedparam(pthread_self(), &policy, &sp);
@@ -90,13 +90,13 @@ int mg_receive(mg_server_t *s, void *buf, size_t len, int *pulse_code, int *puls
         if (rcvid == 0) {                       /* pulse */
             struct _pulse *p = buf;
             switch (p->code) {
-            case _PULSE_CODE_DISCONNECT:        /* un client a fermé sa connexion */
+            case _PULSE_CODE_DISCONNECT:        /* a client closed its connection */
                 ConnectDetach(p->scoid);
                 continue;
-            case _PULSE_CODE_UNBLOCK:           /* client expiré : nos réponses sont immédiates */
+            case _PULSE_CODE_UNBLOCK:           /* client timed out: our replies are immediate */
                 continue;
             default:
-                if (p->code < 0) continue;      /* autres pulses système */
+                if (p->code < 0) continue;      /* other system pulses */
                 if (pulse_code) *pulse_code = p->code;
                 if (pulse_value) *pulse_value = p->value.sival_int;
                 return 0;
@@ -138,8 +138,8 @@ int mg_send(int coid, const void *sbuf, size_t slen, void *rbuf, size_t rlen, in
 {
     if (coid < 0) { errno = EBADF; return -1; }
     if (timeout_ms > 0) {
-        /* Borne le temps passé bloqué en SEND et en REPLY : un serveur
-         * planté ou figé ne peut pas bloquer l'appelant. */
+        /* Bound the time spent blocked in SEND and REPLY: a crashed or
+         * frozen server cannot block the caller. */
         uint64_t ns = (uint64_t)timeout_ms * 1000000ULL;
         TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &ns, NULL);
     }

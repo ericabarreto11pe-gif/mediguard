@@ -1,10 +1,10 @@
 /*
- * MediGuard - émulation de la messagerie QNX pour la simulation
- * Linux/macOS (sockets UNIX dans /tmp/mediguard).
+ * MediGuard - emulation of QNX message passing for the Linux/macOS
+ * simulation (UNIX sockets in /tmp/mediguard).
  *
- * Même sémantique que QNX : le client est bloqué jusqu'à la réponse du
- * serveur ; un timer périodique se présente comme un pulse. Aucune
- * garantie temps réel : c'est un banc de développement.
+ * Same semantics as QNX: the client is blocked until the server
+ * replies; a periodic timer shows up as a pulse. No real-time
+ * guarantee: this is a development bench.
  */
 #ifndef MG_QNX
 #include "mg_ipc.h"
@@ -162,7 +162,7 @@ int mg_receive(mg_server_t *s, void *buf, size_t len, int *pulse_code, int *puls
             size_t take = mlen < len ? mlen : len;
             memset(buf, 0, len);
             if (read_full(fd, buf, take) < 0) { drop_client(s, i); continue; }
-            for (size_t rest = mlen - take; rest > 0;) {      /* surplus ignoré */
+            for (size_t rest = mlen - take; rest > 0;) {      /* extra bytes ignored */
                 char tmp[256];
                 size_t k = rest < sizeof tmp ? rest : sizeof tmp;
                 if (read_full(fd, tmp, k) < 0) break;
@@ -194,7 +194,7 @@ int mg_reply_error(mg_server_t *s, int rcvid, int err)
     return reply_raw(rcvid, -err, NULL, 0);
 }
 
-/* ---------------- côté client ---------------- */
+/* ---------------- client side ---------------- */
 struct mg_conn { int used; int fd; char name[64]; };
 static struct mg_conn g_conns[MAX_CONNS];
 
@@ -210,7 +210,7 @@ static int open_fd(const char *name)
     memcpy(a.sun_path, path, sizeof a.sun_path);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
         close(fd);
-        errno = ESRCH;          /* comme name_open() sans serveur */
+        errno = ESRCH;          /* like name_open() without a server */
         return -1;
     }
     return fd;
@@ -246,8 +246,8 @@ int mg_send(int coid, const void *sbuf, size_t slen, void *rbuf, size_t rlen, in
     if (coid < 0 || coid >= MAX_CONNS || !g_conns[coid].used) { errno = EBADF; return -1; }
     struct mg_conn *c = &g_conns[coid];
     if (c->fd < 0) {
-        /* connexion perdue (expiration précédente) : comme sur QNX, le
-         * serveur mort renvoie ESRCH */
+        /* connection lost (earlier timeout): as on QNX, a dead server
+         * returns ESRCH */
         c->fd = open_fd(c->name);
         if (c->fd < 0) { errno = ESRCH; return -1; }
     }
@@ -261,7 +261,7 @@ int mg_send(int coid, const void *sbuf, size_t slen, void *rbuf, size_t rlen, in
     int n;
     do { n = poll(&pf, 1, timeout_ms > 0 ? timeout_ms : -1); } while (n < 0 && errno == EINTR);
     if (n == 0) {
-        close(c->fd); c->fd = -1;               /* réponse tardive abandonnée */
+        close(c->fd); c->fd = -1;               /* late reply dropped */
         errno = ETIMEDOUT;
         return -1;
     }

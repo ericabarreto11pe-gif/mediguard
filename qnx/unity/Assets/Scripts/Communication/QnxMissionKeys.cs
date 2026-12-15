@@ -1,8 +1,8 @@
-// MediGuard - touches de démo quand Unity est piloté par la VRAIE VM QNX
-// (MessageDispatcher.mode = Qnx). En mode Simulation, SimulationMode gère déjà ces touches.
-//   M : demander une livraison (QNX valide la mission puis envoie LOAD, MOVE_PATH, RELEASE...)
-//   G : le personnel a remis le colis dans la pince (recovery_action RESECURE_PAYLOAD)
-//   B : reprise en abandonnant la mission et retour à la base (recovery_request ABORT_RETURN)
+// MediGuard - demo keys when Unity is driven by the REAL QNX VM
+// (MessageDispatcher.mode = Qnx). In Simulation mode, SimulationMode already handles these keys.
+//   M: request a delivery (QNX validates the mission, then sends LOAD, MOVE_PATH, RELEASE...)
+//   G: staff put the package back in the gripper (recovery_action RESECURE_PAYLOAD)
+//   B: resume by aborting the mission and returning to the dock (recovery_request ABORT_RETURN)
 using UnityEngine;
 
 namespace MediGuard.Communication
@@ -10,9 +10,9 @@ namespace MediGuard.Communication
     public class QnxMissionKeys : MonoBehaviour
     {
         public MessageDispatcher dispatcher;
-        [Tooltip("Point de livraison (chambre). Vide = (32, 16.5) comme dans PROTOCOL.md.")]
+        [Tooltip("Delivery point (room). Empty = (32, 16.5) as in PROTOCOL.md.")]
         public Transform destination;
-        [Tooltip("Point de retour. Vide = position du robot au début de la mission.")]
+        [Tooltip("Return point. Empty = robot position at the start of the mission.")]
         public Transform home;
         public string room = "204";
         public string item = "MedicalBox";
@@ -25,7 +25,7 @@ namespace MediGuard.Communication
         private void Awake()
         {
             if (dispatcher == null) dispatcher = FindFirstObjectByType<MessageDispatcher>();
-            // Reprend les points déjà réglés sur SimulationMode s'il y en a.
+            // Reuse the points already set on SimulationMode, if any.
             var sim = FindFirstObjectByType<SimulationMode>(FindObjectsInactive.Include);
             if (sim != null)
             {
@@ -52,7 +52,7 @@ namespace MediGuard.Communication
             };
             if (home != null) { f.Add(("home_x", home.position.x)); f.Add(("home_y", home.position.y)); }
             dispatcher.SendRequest("mission_create", operatorName, f.ToArray());
-            Debug.Log("[MediGuard] Mission demandée à QNX");
+            Debug.Log("[MediGuard] Mission requested from QNX");
         }
 
         public void Resecure() =>

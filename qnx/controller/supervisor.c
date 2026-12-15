@@ -73,13 +73,13 @@ static void ham_attach_child(mg_child_t *c, int index)
 {
     char ename[32];
     snprintf(ename, sizeof ename, "mediguard_%s", c->name);
-    ham_detach_name(0, ename, 0);                  /* reste d'une exécution précédente */
+    ham_detach_name(0, ename, 0);                  /* leftover from a previous run */
 
     ham_entity_t *e = ham_attach(ename, 0, c->pid, c->cmdline, 0);
     if (!e) { g_ev(1, "superv", "ham_attach(%s): %s", ename, strerror(errno)); return; }
-    ham_condition_t *cd = ham_condition(e, CONDDEATH, "mort", HREARMAFTERRESTART);
+    ham_condition_t *cd = ham_condition(e, CONDDEATH, "death", HREARMAFTERRESTART);
     if (!cd) { g_ev(1, "superv", "ham_condition: %s", strerror(errno)); return; }
-    ham_action_t *a1 = ham_action_restart(cd, "relance", c->cmdline, HREARMAFTERRESTART);
+    ham_action_t *a1 = ham_action_restart(cd, "restart", c->cmdline, HREARMAFTERRESTART);
     ham_action_t *a2 = ham_action_notify_pulse(cd, "prevenir", ND_LOCAL_NODE, getpid(), g_chid,
                                                g_pulse, index, HREARMAFTERRESTART);
     if (!a1 || !a2) { g_ev(1, "superv", "HAM actions: %s", strerror(errno)); return; }
@@ -135,13 +135,13 @@ void mg_sup_poll(int64_t now_ms)
 {
     int status;
     pid_t pid;
-    /* récolte des enfants morts (zombies) */
+    /* reap dead children (zombies) */
     while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
         for (int i = 0; i < g_nkids; i++)
             if (g_kids[i].pid == pid) on_death(&g_kids[i], status, now_ms);
     }
-    /* Processus relancé par HAM : ce n'est plus notre enfant, waitpid ne le
-     * voit pas. On vérifie qu'il existe toujours. */
+    /* Process restarted by HAM: it is no longer our child, waitpid cannot
+     * see it. Check that it still exists. */
     for (int i = 0; i < g_nkids; i++) {
         mg_child_t *c = &g_kids[i];
         if (c->alive && c->pid > 0 && kill(c->pid, 0) == -1 && errno == ESRCH) {
@@ -186,7 +186,7 @@ int64_t mg_sup_seen_alive(mg_child_t *c, pid_t pid, int64_t now_ms)
     if (!c) return -1;
     int64_t rec = -1;
     if (pid > 0 && pid != c->pid) {
-        c->pid = pid;                     /* nouveau pid (relance par HAM) */
+        c->pid = pid;                     /* new pid (restarted by HAM) */
     }
     c->alive = 1;
     if (c->down_since_ms) {

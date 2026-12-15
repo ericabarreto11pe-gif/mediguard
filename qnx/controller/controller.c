@@ -1,23 +1,23 @@
 /*
- * MediGuard - contrôleur de sécurité (mg_controller).
+ * MediGuard - safety controller (mg_controller).
  *
- * Coeur du système : « l'IA propose, QNX décide ».
- *   - reçoit les signes vitaux du moniteur (MsgReceive) ;
- *   - passe le robot en HOLD dès qu'une alerte critique arrive et mesure
- *     la latence mesure -> robot arrêté ;
- *   - valide chaque proposition de l'IA (validator.c) avant de l'exécuter ;
- *   - passe en HOLD tout seul si l'IA se tait, si le moniteur se tait, si
- *     le robot ne répond plus, ou si l'IA enchaîne les propositions refusées ;
- *   - supervise robot et moniteur (HAM si présent, sinon repli interne).
+ * Heart of the system: "the AI proposes, QNX decides".
+ *   - receives the vital signs from the monitor (MsgReceive);
+ *   - puts the robot in HOLD as soon as a critical alert arrives, and
+ *     measures the latency from measurement to robot stopped;
+ *   - validates every AI proposal (validator.c) before running it;
+ *   - goes to HOLD on its own if the AI goes silent, if the monitor goes
+ *     silent, if the robot stops answering, or if the AI keeps being refused;
+ *   - supervises the robot and the monitor (HAM if present, else internal fallback).
  *
- * Boucle unique, pilotée par messages et par un timer à pulse de 20 ms.
+ * Single loop, driven by messages and by a 20 ms pulse timer.
  *
- * Options :
- *   --robot-cmd "CMD"     lance et supervise le robot
- *   --monitor-cmd "CMD"   lance et supervise le moniteur
- *   --no-ham              force la supervision interne
- *   --tick MS             période du timer (défaut 20)
- *   --crash-after S / --hang-after S / --prio N (défaut 29)
+ * Options:
+ *   --robot-cmd "CMD"     starts and supervises the robot
+ *   --monitor-cmd "CMD"   starts and supervises the monitor
+ *   --no-ham              forces the internal supervision
+ *   --tick MS             timer period (default 20)
+ *   --crash-after S / --hang-after S / --prio N (default 29)
  */
 #include "mg_common.h"
 #include "mg_ipc.h"
@@ -33,7 +33,7 @@
 #include <unistd.h>
 
 /* ------------------------------------------------------------------ */
-/* État global                                                          */
+/* Global state                                                         */
 /* ------------------------------------------------------------------ */
 #define EV_RING 256
 #define DOSE_RING 64
@@ -45,7 +45,7 @@ static int64_t g_start_ms;
 
 static int  g_state = MG_CS_STARTING;
 static char g_hold_reason[96] = "startup";
-static int  g_hold_human;          /* 1 : seul un humain peut lever le HOLD */
+static int  g_hold_human;          /* 1: only a human can lift the HOLD */
 
 /* patient */
 static mg_vitals_msg_t g_vit;
@@ -72,7 +72,7 @@ static int     g_reject_i;
 static int64_t g_prop_t[16];
 static int     g_prop_i;
 
-/* latence */
+/* latency */
 static int32_t g_lat_n, g_lat_last, g_lat_min, g_lat_max;
 static int64_t g_lat_sum;
 
@@ -104,7 +104,7 @@ static void ev(int level, const char *src, const char *fmt, ...)
     mg_log("[%s] %s: %s", lv[level & 3], src, e->msg);
 }
 
-/* adaptateur pour le superviseur (signature variadique identique) */
+/* adapter for the supervisor (same variadic signature) */
 static void sup_ev(int level, const char *src, const char *fmt, ...)
 {
     char buf[MG_EV_MSG_LEN];
@@ -131,11 +131,15 @@ static void robot_lost(const char *why)
     if (g_robot_ok) ev(2, "robot", "%s", why);
     g_robot_ok = 0;
     mg_sup_mark_down(g_kid_robot, mg_now_ms());
+    /* Still starting: the robot is simply not up yet. Stay in STARTING (the
+     * robot is not commanded and starts in HOLD itself) instead of a HOLD
+     * that would need a manual resume. */
+    if (g_state == MG_CS_STARTING) return;
     set_hold("robot unavailable");
 }
 
-/* Envoie une commande au robot. Renvoie le statut du robot (>=0 ok),
- * ou -100 si le robot est injoignable. */
+/* Sends a command to the robot. Returns the robot status (>= 0 ok),
+ * or -100 if the robot cannot be reached. */
 static int robot_cmd(int op, float x, float y, float speed, float dose)
 {
     int64_t now = mg_now_ms();
@@ -158,7 +162,7 @@ static int robot_cmd(int op, float x, float y, float speed, float dose)
     memset(&st, 0, sizeof st);
     if (mg_send(g_robot_coid, &c, sizeof c, &st, sizeof st, 30) != 0) {
         if (errno == ETIMEDOUT) {
-            /* étape 1 : HOLD logique ; étape 2 (3 échecs) : processus tué */
+            /* step 1: logical HOLD; step 2 (3 failures): process killed */
             if (++g_robot_fail == 3) {
                 robot_lost("robot not responding (3 timeouts)");
                 mg_sup_kill_hung(g_kid_robot, "response timeout");
@@ -173,7 +177,7 @@ static int robot_cmd(int op, float x, float y, float speed, float dose)
         }
         return -100;
     }
-    if (op == MG_ROP_CRASH) return 0;     /* le robot répond puis plante */
+    if (op == MG_ROP_CRASH) return 0;     /* the robot replies, then crashes */
 
     g_robot_fail = 0;
     g_rs = st;
@@ -197,7 +201,7 @@ static void enter_hold(const char *reason)
     robot_cmd(MG_ROP_HOLD, 0, 0, 0, 0);
 }
 
-/* HOLD que seul un humain peut lever (arrêt opérateur, IA peu fiable ou muette). */
+/* HOLD that only a human can lift (operator stop, unreliable or silent AI). */
 static void enter_hold_human(const char *reason)
 {
     enter_hold(reason);
@@ -249,9 +253,9 @@ static void handle_vitals(int rcvid, const mg_vitals_msg_t *m)
     if (lvl == 0) { if (!g_stable_since_ms) g_stable_since_ms = now; }
     else g_stable_since_ms = 0;
 
-    /* Chemin critique : alerte -> HOLD immédiat, avant même de répondre
-     * au moniteur. La priorité du moniteur est héritée par le contrôleur
-     * puis par le robot pendant tout l'échange (héritage de priorité QNX). */
+    /* Critical path: alert -> immediate HOLD, even before replying to the
+     * monitor. The monitor's priority is inherited by the controller and
+     * then by the robot for the whole exchange (QNX priority inheritance). */
     if (lvl == 2 && (g_state != MG_CS_HOLD || became_critical)) {
         char why[96];
         snprintf(why, sizeof why, "patient alert (SpO2 %.0f%%, HR %.0f)", m->spo2, m->hr);
@@ -319,7 +323,7 @@ static mg_verdict_t decide(mg_proposal_t *p)
     memset(&v, 0, sizeof v);
     mg_validate(p, &c, &v);
 
-    /* Exécution des propositions acceptées */
+    /* Run the accepted proposals */
     if (v.accepted) {
         int st = 0;
         switch (p->cmd) {
@@ -378,7 +382,7 @@ static mg_verdict_t decide(mg_proposal_t *p)
 }
 
 /* ------------------------------------------------------------------ */
-/* Injection de pannes et commandes opérateur                           */
+/* Fault injection and operator commands                               */
 /* ------------------------------------------------------------------ */
 static void handle_inject(int rcvid, int op)
 {
@@ -386,7 +390,7 @@ static void handle_inject(int rcvid, int op)
     memset(&v, 0, sizeof v);
     v.accepted = 1;
     snprintf(v.rule, sizeof v.rule, "OK");
-    snprintf(v.reason, sizeof v.reason, "fait");
+    snprintf(v.reason, sizeof v.reason, "done");
 
     switch (op) {
     case MG_INJ_DESAT:
@@ -413,7 +417,7 @@ static void handle_inject(int rcvid, int op)
         enter_hold_human("stop requested by the operator");
         break;
     case MG_INJ_RESUME: {
-        /* L'opérateur passe par les mêmes règles que l'IA. */
+        /* The operator goes through the same rules as the AI. */
         mg_proposal_t p;
         memset(&p, 0, sizeof p);
         p.cmd = MG_P_RESUME;
@@ -482,7 +486,7 @@ static void handle_get_state(int rcvid, uint32_t since)
         r.events[r.n_events++] = g_ev[(s - 1) % EV_RING];
 
     int n = g_nprops < PROP_RING ? g_nprops : PROP_RING;
-    for (int i = 0; i < n; i++)                 /* plus récent en premier */
+    for (int i = 0; i < n; i++)                 /* most recent first */
         r.props[i] = g_props[(g_nprops - 1 - i) % PROP_RING];
     r.n_props = n;
 
@@ -495,13 +499,13 @@ static void tick(void)
     int64_t now = mg_now_ms();
     mg_sup_poll(now);
 
-    /* Moniteur mort (vu par la supervision) : patient non surveillé -> HOLD */
+    /* Monitor dead (seen by the supervision): patient unmonitored -> HOLD */
     if (g_monitor_ok && g_kid_monitor && !g_kid_monitor->alive) {
         g_monitor_ok = 0;
         enter_hold("patient monitor stopped");
     }
 
-    /* Moniteur muet : étape 1 HOLD, étape 2 processus tué (relance). */
+    /* Monitor silent: step 1 HOLD, step 2 process killed (restart). */
     if (g_vit_ms && now - g_vit_ms > MG_MONITOR_TIMEOUT_MS) {
         if (g_monitor_ok) {
             g_monitor_ok = 0;
@@ -516,19 +520,19 @@ static void tick(void)
         }
     }
 
-    /* Battement vers le robot (alimente son chien de garde). */
+    /* Heartbeat to the robot (feeds its watchdog). */
     robot_cmd(MG_ROP_PING, 0, 0, 0, 0);
     if (g_robot_ok && g_rs.mode == MG_RM_HOLD && g_state == MG_CS_ACTIVE)
         set_hold("robot triggered its own HOLD");
 
-    /* IA muette : elle doit envoyer au moins un WAIT régulièrement. */
+    /* Silent AI: it must send at least a WAIT regularly. */
     if (g_ai_active && now - g_ai_last_ms > MG_AI_SILENCE_MS) {
         g_ai_active = 0;
         ev(2, "ai", "AI silent for %d s", MG_AI_SILENCE_MS / 1000);
         if (g_state == MG_CS_ACTIVE) enter_hold_human("AI silent: timeout");
     }
 
-    /* Démarrage : actif dès que tout est prêt et le patient stable. */
+    /* Startup: active as soon as everything is ready and the patient is stable. */
     if (g_state == MG_CS_STARTING && g_monitor_ok && g_robot_ok && g_alert == 0 &&
         g_stable_since_ms && now - g_stable_since_ms > 1000)
         go_active("startup");

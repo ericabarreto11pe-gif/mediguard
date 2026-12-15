@@ -1,16 +1,16 @@
 /*
- * MediGuard - robot d'assistance 2D (mg_robot).
+ * MediGuard - 2D assistance robot (mg_robot).
  *
- * Serveur pur : il ne fait que répondre au contrôleur (jamais d'envoi
- * vers le haut, donc aucun interblocage possible).
- * Cinématique simulée toutes les 10 ms par un timer à pulse.
+ * Pure server: it only replies to the controller (never sends upwards,
+ * so no deadlock is possible).
+ * Kinematics simulated every 10 ms by a pulse timer.
  *
- * Sécurités propres au robot (défense en profondeur) :
- *   - démarre en HOLD (démarrage sûr) ;
- *   - chien de garde : sans message du contrôleur pendant 250 ms -> HOLD ;
- *   - refuse lui-même toute cible hors de l'espace de travail.
+ * The robot's own safety features (defence in depth):
+ *   - starts in HOLD (safe startup);
+ *   - watchdog: no message from the controller for 250 ms -> HOLD;
+ *   - refuses by itself any target outside the workspace.
  *
- * Options : --crash-after S, --hang-after S, --prio N (défaut 29)
+ * Options: --crash-after S, --hang-after S, --prio N (default 29)
  */
 #include "mg_common.h"
 #include "mg_ipc.h"
@@ -52,7 +52,7 @@ static void enter_hold(int cause)
     }
     R.mode = MG_RM_HOLD;
     R.hold_cause = cause;
-    R.tx = R.x; R.ty = R.y;              /* arrêt sur place */
+    R.tx = R.x; R.ty = R.y;              /* stop where it is */
     R.dispense_left_ml = 0;
 }
 
@@ -126,7 +126,7 @@ int main(int argc, char **argv)
             enter_hold(0);
             break;
         case MG_ROP_RESUME:
-            if (R.mode == MG_RM_HOLD) { R.mode = MG_RM_IDLE; mg_log("reprise"); }
+            if (R.mode == MG_RM_HOLD) { R.mode = MG_RM_IDLE; mg_log("resumed"); }
             break;
         case MG_ROP_MOVE:
             if (R.mode == MG_RM_HOLD) { status = -1; break; }
@@ -148,7 +148,7 @@ int main(int argc, char **argv)
             mg_log("dispensing %.1f mL", c->dose_ml);
             break;
         case MG_ROP_CRASH:
-            mg_reply(srv, rcvid, &st, 0);   /* débloque le contrôleur avant de planter */
+            mg_reply(srv, rcvid, &st, 0);   /* unblock the controller before crashing */
             mg_crash_now("controller order");
         case MG_ROP_HANG:
             fill_status(&st, 0);

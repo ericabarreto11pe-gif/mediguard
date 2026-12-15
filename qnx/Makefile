@@ -1,14 +1,14 @@
-# MediGuard - construction
+# MediGuard - build
 #
-#   make sim                    simulation Linux/macOS  -> build/sim/
+#   make sim                    Linux/macOS simulation -> build/sim/
 #   make qnx                    QNX 8.0 x86_64 (QEMU/VM) -> build/qnx-x86_64/
 #   make qnx ARCH=aarch64le     QNX 8.0 Raspberry Pi 4   -> build/qnx-aarch64le/
-#   make qnx HAM=0              sans libham (repli supervision interne)
-#   make codelab / codelab-qnx  exemple du codelab (docs/CODELAB.md)
-#   make test                   tests unitaires du validateur (hôte)
+#   make qnx HAM=0              without libham (internal supervision fallback)
+#   make codelab / codelab-qnx  codelab examples (docs/CODELAB.md)
+#   make test                   validator unit tests (host)
 #   make clean
 #
-# Pour QNX : sourcer d'abord l'environnement du SDP, par exemple
+# For QNX: source the SDP environment first, for example
 #   source ~/qnx800/qnxsdp-env.sh
 
 PROGS   = mg_monitor mg_controller mg_robot mg_gateway

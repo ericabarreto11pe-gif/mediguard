@@ -1,38 +1,38 @@
 /*
- * MediGuard - lien Unity de la passerelle (port TCP 9090, NDJSON).
+ * MediGuard - Unity link of the gateway (TCP port 9090, NDJSON).
  *
- * Le simulateur Unity 6 se connecte ici (QnxNetworkClient.cs). Une ligne
- * JSON par message, protocole de protocol/PROTOCOL.md (sections 7 et 8).
+ * The Unity 6 simulator connects here (QnxNetworkClient.cs). One JSON line
+ * per message, protocol of protocol/PROTOCOL.md (sections 7 and 8).
  *
- * Ce thread tourne à la MÊME priorité basse que la passerelle (10) :
- * Unity ne peut jamais retarder le chemin critique
- * moniteur -> contrôleur -> robot (priorités 20-29).
+ * This thread runs at the SAME low priority as the gateway (10):
+ * Unity can never delay the critical path
+ * monitor -> controller -> robot (priorities 20-29).
  *
- * Toutes les 50 ms :
- *   - lit les lignes envoyées par Unity (télémétrie, demandes opérateur) ;
- *   - toutes les 100 ms, lit l'état du VRAI contrôleur QNX (MG_MSG_GET_STATE,
- *     comme /api/state) ;
- *   - envoie à Unity : heartbeat (20 Hz), controller_state (5 Hz + à chaque
- *     changement), patient_vitals (2 Hz), event (journal du contrôleur),
+ * Every 50 ms:
+ *   - reads the lines sent by Unity (telemetry, operator requests);
+ *   - every 100 ms, reads the state of the REAL QNX controller
+ *     (MG_MSG_GET_STATE, like /api/state);
+ *   - sends to Unity: heartbeat (20 Hz), controller_state (5 Hz + on each
+ *     change), patient_vitals (2 Hz), event (controller log),
  *     robot_command (HOLD / RESUME / PAUSE / LOAD / MOVE_PATH / RELEASE ...),
  *     alert, mission_update, verdict.
  *
- * Correspondance des états (PROTOCOL.md section 3) :
- *   contrôleur STARTING -> STARTING ; HOLD -> SAFE_HOLD ; ACTIVE -> ACTIVE,
- *   WARNING (obstacle, colis instable, patient en avertissement) ou
- *   RECOVERY (3 s à 30 % après une reprise).
- *   Contrôleur injoignable -> SAFE_HOLD et PLUS DE HEARTBEAT : le chien de
- *   garde de Unity (400 ms) fige le robot de lui-même.
+ * State mapping (PROTOCOL.md section 3):
+ *   controller STARTING -> STARTING; HOLD -> SAFE_HOLD; ACTIVE -> ACTIVE,
+ *   WARNING (obstacle, unstable package, patient warning) or
+ *   RECOVERY (3 s at 30 % after a resume).
+ *   Controller unreachable -> SAFE_HOLD and NO MORE HEARTBEAT: the Unity
+ *   watchdog (400 ms) freezes the robot by itself.
  *
- * Règles décidées ici, côté QNX (PROTOCOL.md section 4) :
- *   C1 (Unity muet > 500 ms), P1..P5 (colis), O1 (obstacle),
- *   OP1 / OP2 (arrêt opérateur / arrêt d'urgence), S1..S6 (reprise),
- *   M2 / M3 / M5 (mission). Les arrêts P2..P5, OP1 et OP2 sont aussi
- *   transmis au contrôleur (MG_INJ_HOLD) : le robot QNX et l'interface web
- *   passent en HOLD. Une reprise passe TOUJOURS par les règles du
- *   contrôleur (MG_INJ_RESUME) quand celui-ci est en HOLD.
+ * Rules decided here, on the QNX side (PROTOCOL.md section 4):
+ *   C1 (Unity silent > 500 ms), P1..P5 (package), O1 (obstacle),
+ *   OP1 / OP2 (operator stop / emergency stop), S1..S6 (recovery),
+ *   M2 / M3 / M5 (mission). The P2..P5, OP1 and OP2 stops are also
+ *   forwarded to the controller (MG_INJ_HOLD): the QNX robot and the web UI
+ *   go to HOLD. A resume ALWAYS goes through the controller's rules
+ *   (MG_INJ_RESUME) when the controller is in HOLD.
  *
- * Un seul client Unity à la fois : une nouvelle connexion remplace l'ancienne.
+ * One Unity client at a time: a new connection replaces the old one.
  */
 #include "mg_common.h"
 #include "mg_ipc.h"
@@ -64,7 +64,7 @@
 #define U_RECOVERY_MS  3000
 #define U_LINE_MAX    16384
 
-/* seuils colis (PROTOCOL.md section 4) */
+/* package thresholds (PROTOCOL.md section 4) */
 #define P_TILT_DEG      12.0
 #define P_GRIP_MIN_N    28.0
 #define P_SLIP_MM       10.0
@@ -74,7 +74,7 @@
 static int g_lport, g_uprio;
 
 /* ------------------------------------------------------------------ */
-/* État publié pour l'interface web (protégé par g_pub_mu)              */
+/* State published for the web UI (protected by g_pub_mu)              */
 /* ------------------------------------------------------------------ */
 static pthread_mutex_t g_pub_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct {
@@ -90,7 +90,7 @@ static struct { char op[20]; char fault[24]; int active; } g_webq[WEBQ];
 static int g_webq_n;
 
 /* ------------------------------------------------------------------ */
-/* État de la session Unity (utilisé par le seul thread Unity)          */
+/* Unity session state (used only by the Unity thread)                 */
 /* ------------------------------------------------------------------ */
 static int     u_fd = -1;
 static int     u_coid = -1;
@@ -104,11 +104,11 @@ static int      u_ctrl_ok;
 static uint32_t u_since;
 static int      u_first_poll;
 
-/* verrou de sécurité posé par la passerelle (règles Unity) */
+/* safety latch set by the gateway (Unity rules) */
 static int  u_latched, u_estop;
 static char u_rule[12], u_reason[96];
 
-/* état transmis à Unity */
+/* state sent to Unity */
 static char    u_state[16] = "STARTING", u_srule[12], u_sreason[96];
 static float   u_speed;
 static char    u_prev_state[16] = "STARTING";
@@ -117,7 +117,7 @@ static int64_t u_recovery_until;
 static int64_t u_next_poll, u_next_hb, u_next_state, u_next_vitals;
 static char    u_warn_rule[12];
 
-/* colis */
+/* package */
 static int     u_have_payload;
 static double  p_seq = -1;
 static int64_t p_seq_change, p_last_detected;
@@ -132,7 +132,7 @@ static int   u_local_wd, u_have_robot;
 static char  u_rmode[16] = "OFFLINE";
 static int   u_obstacle, u_paused_obstacle;
 
-/* mission de livraison (pilotée par QNX) */
+/* delivery mission (driven by QNX) */
 enum { M_NONE, M_LOADING, M_TO_ROOM, M_RELEASING, M_RETURNING };
 static int   m_step;
 static int   m_seq = 200;
@@ -157,7 +157,7 @@ static int is_locked(const char *s)
 }
 
 /* ------------------------------------------------------------------ */
-/* Envoi vers Unity                                                     */
+/* Sending to Unity                                                     */
 /* ------------------------------------------------------------------ */
 static void u_close(const char *why)
 {
@@ -197,7 +197,7 @@ static void u_end(sbuf_t *o)
     if (u_fd >= 0 && send_all(u_fd, o->b, o->n) != 0) u_close(send_err());
 }
 
-static sbuf_t u_out;     /* tampon réutilisé (thread Unity seulement) */
+static sbuf_t u_out;     /* reused buffer (Unity thread only) */
 
 static void u_event(int level, const char *src, const char *msg)
 {
@@ -254,7 +254,7 @@ static void u_mission(const char *status)
     u_begin(&u_out, "mission_update");
     sb_add(&u_out, ",\"mission\":{\"mission_id\":");
     sb_str(&u_out, m_id);
-    sb_add(&u_out, ",\"patient_id\":\"P-1004\",\"patient_name\":\"Patient chambre %s\",\"room\":", m_room);
+    sb_add(&u_out, ",\"patient_id\":\"P-1004\",\"patient_name\":\"Patient room %s\",\"room\":", m_room);
     sb_str(&u_out, m_room);
     sb_add(&u_out, ",\"item\":");
     sb_str(&u_out, m_item);
@@ -275,7 +275,7 @@ static void u_path(float x, float y, const char *purpose)
 }
 
 /* ------------------------------------------------------------------ */
-/* Contrôleur                                                           */
+/* Controller                                                           */
 /* ------------------------------------------------------------------ */
 static void ctrl_poll(void)
 {
@@ -292,8 +292,8 @@ static void ctrl_poll(void)
     u_st.hold_reason[sizeof u_st.hold_reason - 1] = 0;
     if (!u_ctrl_ok && !u_first_poll) u_event(3, "qnx", "QNX controller reachable again");
     u_ctrl_ok = 1;
-    if (u_st.last_seq < u_since) u_since = 0;      /* contrôleur relancé */
-    if (u_first_poll) {                             /* pas d'historique au branchement */
+    if (u_st.last_seq < u_since) u_since = 0;      /* controller restarted */
+    if (u_first_poll) {                             /* no history when connecting */
         u_first_poll = 0;
         u_since = u_st.last_seq;
         return;
@@ -327,8 +327,8 @@ static int ctrl_inject(int op, mg_verdict_t *v)
     return 0;
 }
 
-/* Pose le verrou de la passerelle (premier motif conservé) et, si demandé,
- * met aussi le vrai contrôleur en HOLD. */
+/* Sets the gateway latch (the first reason is kept) and, if asked, also
+ * puts the real controller in HOLD. */
 static void latch(const char *rule, const char *reason, int estop, int tell_ctrl)
 {
     if (estop && !u_estop) {
@@ -347,7 +347,7 @@ static void latch(const char *rule, const char *reason, int estop, int tell_ctrl
 }
 
 /* ------------------------------------------------------------------ */
-/* Règles colis (P1..P5) et lien (C1)                                   */
+/* Package rules (P1..P5) and link (C1)                                */
 /* ------------------------------------------------------------------ */
 static int set_payload(const char *st, const char *sev)
 {
@@ -360,9 +360,9 @@ static int set_payload(const char *st, const char *sev)
     return 1;
 }
 
-/* Colis en danger alors que le robot est DÉJÀ arrêté (arrêt opérateur, perte
- * de lien...) : transitions() n'émet une alerte qu'au passage vers l'arrêt,
- * donc on signale ici la nouvelle cause, une seule fois par changement. */
+/* Package in danger while the robot is ALREADY stopped (operator stop, link
+ * loss...): transitions() only raises an alert when the robot stops, so the
+ * new cause is reported here, once per change. */
 static void payload_alert(int changed, const char *rule, const char *reason)
 {
     if (changed && is_locked(u_state)) {
@@ -399,7 +399,7 @@ static void classify_payload(int64_t now)
 }
 
 /* ------------------------------------------------------------------ */
-/* État envoyé à Unity                                                  */
+/* State sent to Unity                                                  */
 /* ------------------------------------------------------------------ */
 static void compute_state(int64_t now)
 {
@@ -449,7 +449,7 @@ static void emit_vitals(void)
     u_end(&u_out);
 }
 
-/* Applique les transitions : HOLD / RESUME / PAUSE vers Unity. */
+/* Applies the transitions: HOLD / RESUME / PAUSE to Unity. */
 static void transitions(int64_t now)
 {
     compute_state(now);
@@ -464,7 +464,7 @@ static void transitions(int64_t now)
         u_warn_rule[0] = 0;
     } else if (was_locked && !locked) {
         if (is_held(u_prev_state) && u_recovery_until < now) {
-            u_recovery_until = now + U_RECOVERY_MS;      /* reprise lente 3 s */
+            u_recovery_until = now + U_RECOVERY_MS;      /* slow resume for 3 s */
             compute_state(now);
         }
         emit_state();
@@ -474,7 +474,7 @@ static void transitions(int64_t now)
     }
 
     if (!locked) {
-        /* O1 : pause tant que l'obstacle est présent */
+        /* O1: pause while the obstacle is present */
         if (u_obstacle && !u_paused_obstacle) { u_paused_obstacle = 1; u_cmd("PAUSE", NULL); }
         else if (!u_obstacle && u_paused_obstacle) { u_paused_obstacle = 0; u_cmd("RESUME", NULL); }
         if (!strcmp(u_state, "WARNING") && strcmp(u_warn_rule, u_srule)) {
@@ -552,7 +552,7 @@ static void on_action_done(const char *a)
 }
 
 /* ------------------------------------------------------------------ */
-/* Demandes opérateur                                                   */
+/* Operator requests                                                    */
 /* ------------------------------------------------------------------ */
 static void recovery_request(int id, const char *request, const char *decision_in, int confirmed,
                              const char *oper)
@@ -567,7 +567,7 @@ static void recovery_request(int id, const char *request, const char *decision_i
             u_verdict(id, request, 0, "M2", "QNX controller starting", NULL);
             return;
         }
-        /* QNX ne bloque pas : Unity s'est figé seul (courte coupure). */
+        /* QNX does not block: Unity froze on its own (short gap). */
         char r[120];
         snprintf(r, sizeof r, "Controller %s: RESUME sent to release the robot local freeze", u_state);
         u_verdict(id, request, 1, "S0", r, NULL);
@@ -575,20 +575,20 @@ static void recovery_request(int id, const char *request, const char *decision_i
         return;
     }
 
-    /* S2 : aucune panne active */
+    /* S2: no active fault */
     if (u_have_payload && p_carrying && now - p_seq_change > P_FROZEN_MS) {
         u_verdict(id, request, 0, "S2", "Active fault: payload sensor frozen", NULL);
         return;
     }
     if (u_obstacle) { u_verdict(id, request, 0, "S2", "Active fault: obstacle still reported", NULL); return; }
-    /* S3 : lien Unity sain depuis 3 s */
+    /* S3: Unity link healthy for 3 s */
     if (u_fd < 0 || !u_last_rx || now - u_last_rx > U_LINK_TIMEOUT || now - u_link_since < U_LINK_HEALTHY) {
         u_verdict(id, request, 0, "S3", "Unity link must be healthy for 3 s", NULL);
         return;
     }
-    /* S4 : robot à l'arrêt */
+    /* S4: robot standing still */
     if (u_rspeed > 0.05f) { u_verdict(id, request, 0, "S4", "Robot is not stopped", NULL); return; }
-    /* S5 : colis sécurisé, ou abandon avec retour */
+    /* S5: package secured, or abort and return */
     int payload_ok = !p_carrying || !strcmp(p_status, "SECURED") || !strcmp(p_status, "UNSTABLE");
     if (!payload_ok && !abort_ret) {
         char r[120];
@@ -596,12 +596,12 @@ static void recovery_request(int id, const char *request, const char *decision_i
         u_verdict(id, request, 0, "S5", r, NULL);
         return;
     }
-    /* S6 : opérateur nommé, liste confirmée (S1 : la demande confirmée vaut acquittement) */
+    /* S6: operator named, checklist confirmed (S1: the confirmed request counts as acknowledgement) */
     if (!confirmed || !oper[0]) {
         u_verdict(id, request, 0, "S6", "Operator name and confirmation required", NULL);
         return;
     }
-    /* Le contrôleur QNX applique ses propres règles de reprise. */
+    /* The QNX controller applies its own resume rules. */
     if (u_st.ctrl_state == MG_CS_HOLD) {
         mg_verdict_t v;
         if (ctrl_inject(MG_INJ_RESUME, &v) != 0) {
@@ -614,7 +614,7 @@ static void recovery_request(int id, const char *request, const char *decision_i
             u_verdict(id, request, 0, v.rule[0] ? v.rule : "QNX", r, NULL);
             return;
         }
-        u_st.ctrl_state = MG_CS_ACTIVE;   /* confirmé au prochain GET_STATE */
+        u_st.ctrl_state = MG_CS_ACTIVE;   /* confirmed by the next GET_STATE */
     }
 
     u_latched = u_estop = 0;
@@ -631,7 +631,7 @@ static void recovery_request(int id, const char *request, const char *decision_i
         if (!m_id[0]) snprintf(m_id, sizeof m_id, "MSN-%d", ++m_seq);
         u_path(m_hx || m_hy ? m_hx : u_rx, m_hx || m_hy ? m_hy : u_ry, "RETURN");
     }
-    transitions(now);    /* envoie controller_state RECOVERY puis RESUME */
+    transitions(now);    /* sends controller_state RECOVERY, then RESUME */
 }
 
 static void resecure(void)
@@ -642,7 +642,7 @@ static void resecure(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Lignes reçues de Unity                                               */
+/* Lines received from Unity                                            */
 /* ------------------------------------------------------------------ */
 static int jbool(const char *js, const char *key)
 {
@@ -668,7 +668,7 @@ static void handle_line(const char *js)
     } else if (!strcmp(type, "hello")) {
         int restarted = jbool(js, "restarted");
         u_event(restarted ? 1 : 0, "unity", restarted ? "Unity simulator restarted" : "Unity simulator connected");
-        /* Nouvelle session Unity sans mission : on oublie une ancienne perte de lien. */
+        /* New Unity session without a mission: forget an old link loss. */
         if (!restarted && u_latched && !u_estop && !strcmp(u_rule, "C1") && m_step == M_NONE) {
             u_latched = 0;
             u_rule[0] = u_reason[0] = 0;
@@ -721,8 +721,8 @@ static void handle_line(const char *js)
         resecure();
         u_verdict(id, type, 1, "OK", "Payload re-secure requested", NULL);
     } else if (!strcmp(type, "safety_event")) {
-        /* Contrôle d'identité raté côté robot (bracelet, étiquette) : QNX décide l'arrêt.
-         * I1 : mauvais patient ; I2 : mauvais médicament / boîte introuvable. */
+        /* Identity check failed on the robot (wristband, label): QNX decides the stop.
+         * I1: wrong patient; I2: wrong medication / box not found. */
         char code[24], detail[96], r[160];
         json_str(js, "code", code, sizeof code);
         json_str(js, "detail", detail, sizeof detail);
@@ -736,7 +736,7 @@ static void handle_line(const char *js)
             int was_locked = is_locked(u_state);
             latch(rule, r, 0, 1);
             transitions(now);
-            if (was_locked) u_alert("CRITICAL", rule, "SAFE_HOLD", r);   /* déjà arrêté : alerter quand même */
+            if (was_locked) u_alert("CRITICAL", rule, "SAFE_HOLD", r);   /* already stopped: alert anyway */
             u_verdict(id, type, 1, rule, "SAFE_HOLD applied", NULL);
         }
     } else if (!strcmp(type, "fault_inject") || !strcmp(type, "fault_clear")) {
@@ -774,7 +774,7 @@ static void read_unity(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Pannes de laboratoire (PROTOCOL.md : fault_inject / fault_clear)    */
+/* Lab faults (PROTOCOL.md: fault_inject / fault_clear)                */
 /* ------------------------------------------------------------------ */
 static const char *const LAB_FAULTS[] = {
     "PACKAGE_UNSTABLE", "PACKAGE_DROP", "PACKAGE_LOST", "SENSOR_FREEZE", "OBSTACLE", "UNITY_CRASH"
@@ -788,8 +788,8 @@ static int lab_fault_index(const char *f)
     return -1;
 }
 
-/* Ordonne à Unity de rendre la panne physique ; QNX la voit ensuite dans la
- * télémétrie et applique ses règles (P1..P5, O1). */
+/* Tells Unity to make the fault physical; QNX then sees it in the
+ * telemetry and applies its rules (P1..P5, O1). */
 static void fault_apply(const char *fault, int active)
 {
     int k = lab_fault_index(fault);
@@ -804,14 +804,14 @@ static void fault_apply(const char *fault, int active)
     u_event(1, "panne", m);
 }
 
-/* Demande venue du jumeau Unity (barre FAULT INJECTION). */
+/* Request from the Unity twin (FAULT INJECTION bar). */
 static void fault_request(int id, const char *type, const char *js)
 {
     char f[24];
     json_str(js, "fault", f, sizeof f);
     if (!strcmp(type, "fault_inject")) {
         if (!strcmp(f, "COMM_LOSS") || !strcmp(f, "NETWORK_DELAY")) {
-            /* Panne réseau : appliquée par Unity lui-même, QNX la journalise. */
+            /* Network fault: applied by Unity itself, QNX logs it. */
             u_verdict(id, type, 1, "LAB", "Network fault logged", NULL);
             char m[64];
             snprintf(m, sizeof m, "Unity fault %s on", f);
@@ -832,7 +832,7 @@ static void fault_request(int id, const char *type, const char *js)
 }
 
 /* ------------------------------------------------------------------ */
-/* Demandes de l'interface web (POST /api/unity)                        */
+/* Web UI requests (POST /api/unity)                                   */
 /* ------------------------------------------------------------------ */
 static void process_web(void)
 {
@@ -922,7 +922,7 @@ static void publish(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Boucle du thread                                                     */
+/* Thread loop                                                          */
 /* ------------------------------------------------------------------ */
 static void new_session(int fd)
 {
@@ -930,7 +930,7 @@ static void new_session(int fd)
     u_fd = fd;
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    struct timeval tv = { 0, 200000 };     /* Unity qui ne lit plus : on lâche au bout de 200 ms */
+    struct timeval tv = { 0, 200000 };     /* Unity no longer reading: give up after 200 ms */
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     u_in_n = 0;
     u_last_rx = 0;
@@ -940,7 +940,7 @@ static void new_session(int fd)
     memset(u_fault_on, 0, sizeof u_fault_on);
     u_obstacle = u_paused_obstacle = 0;
     u_first_poll = 1;
-    snprintf(u_prev_state, sizeof u_prev_state, "STARTING");   /* RESUME dès le premier état libre */
+    snprintf(u_prev_state, sizeof u_prev_state, "STARTING");   /* RESUME at the first unlocked state */
     u_last_key[0] = 0;
     u_next_hb = u_next_state = u_next_vitals = u_next_poll = 0;
     mg_log("Unity connected");
@@ -1003,7 +1003,7 @@ static void *unity_thread(void *arg)
 
         int64_t now = mg_now_ms();
         if (u_fd < 0) {
-            /* Pas de Unity : on garde un œil sur le contrôleur pour l'interface web. */
+            /* No Unity: keep an eye on the controller for the web UI. */
             if (now >= u_next_poll) { u_next_poll = now + 500; ctrl_poll(); compute_state(now); publish(); }
             process_web();
             continue;
@@ -1013,7 +1013,7 @@ static void *unity_thread(void *arg)
         if (u_fd < 0) continue;
         process_web();
 
-        /* C1 : Unity muet plus de 500 ms (on ne sait plus où est le robot) */
+        /* C1: Unity silent for more than 500 ms (we no longer know where the robot is) */
         if (u_last_rx && now - u_last_rx > U_LINK_TIMEOUT && !(u_latched && !strcmp(u_rule, "C1")))
             latch("C1", "No Unity telemetry for more than 500 ms", 0, 0);
 
@@ -1021,7 +1021,7 @@ static void *unity_thread(void *arg)
         transitions(now);
         if (u_fd < 0) continue;
 
-        /* Pas de heartbeat si le contrôleur est muet : Unity se fige seul. */
+        /* No heartbeat if the controller is silent: Unity freezes by itself. */
         if (u_ctrl_ok && now >= u_next_hb) {
             u_next_hb = now + U_HB_MS;
             u_begin(&u_out, "heartbeat");

@@ -1,26 +1,26 @@
 /*
- * MediGuard - passerelle HTTP (mg_gateway).
+ * MediGuard - HTTP gateway (mg_gateway).
  *
- * Seul programme exposé au réseau. Il tourne à basse priorité (10) :
- * une avalanche de requêtes web ne peut pas retarder le chemin critique
- * moniteur -> contrôleur -> robot. Il traduit HTTP/JSON en messages QNX.
+ * The only program exposed to the network. It runs at low priority (10):
+ * a flood of web requests cannot delay the critical path
+ * monitor -> controller -> robot. It translates HTTP/JSON into QNX messages.
  *
- *   GET  /                 interface web (fichiers de --www)
- *   GET  /api/state?since=N état complet + événements depuis N (JSON)
- *   POST /api/proposal     proposition de l'IA  {"cmd":"MOVE","x":..,...}
- *   POST /api/inject       panne / opérateur    {"op":"DESAT"}
- *   POST /api/unity        robot Unity          {"op":"MISSION"} (voir unity_link.c)
+ *   GET  /                 web UI (files from --www)
+ *   GET  /api/state?since=N full state + events since N (JSON)
+ *   POST /api/proposal     AI proposal          {"cmd":"MOVE","x":..,...}
+ *   POST /api/inject       fault / operator     {"op":"DESAT"}
+ *   POST /api/unity        Unity robot          {"op":"MISSION"} (see unity_link.c)
  *
- * Lien Unity : TCP NDJSON sur --unity-port (défaut 9090, 0 = désactivé),
- * protocole de protocol/PROTOCOL.md, même priorité basse (unity_link.c).
+ * Unity link: TCP NDJSON on --unity-port (default 9090, 0 = off),
+ * protocol of protocol/PROTOCOL.md, same low priority (unity_link.c).
  *
- * Options :
- *   --port P        (défaut 8080)
- *   --www DIR       dossier de l'interface (défaut ./web)
- *   --unity-port P  lien Unity NDJSON (défaut 9090, 0 = désactivé)
- *   --cpu-load N    lance N threads de charge CPU à la priorité de la
- *                   passerelle (démonstration : l'alerte reste rapide)
- *   --crash-after S / --hang-after S / --prio N (défaut 10)
+ * Options:
+ *   --port P        (default 8080)
+ *   --www DIR       web UI folder (default ./web)
+ *   --unity-port P  Unity NDJSON link (default 9090, 0 = off)
+ *   --cpu-load N    starts N CPU-load threads at the gateway priority
+ *                   (demonstration: the alert stays fast)
+ *   --crash-after S / --hang-after S / --prio N (default 10)
  */
 #include "mg_common.h"
 #include "mg_ipc.h"
@@ -45,7 +45,7 @@ static int g_coid = -1;
 static const char *g_www = "web";
 static int g_prio = 10;
 
-/* ---------------- tampon de sortie ---------------- */
+/* ---------------- output buffer ---------------- */
 void sb_add(sbuf_t *s, const char *fmt, ...)
 {
     for (;;) {
@@ -59,7 +59,7 @@ void sb_add(sbuf_t *s, const char *fmt, ...)
     }
 }
 
-void sb_str(sbuf_t *s, const char *str)      /* chaîne JSON échappée */
+void sb_str(sbuf_t *s, const char *str)      /* escaped JSON string */
 {
     sb_add(s, "\"");
     for (const unsigned char *p = (const unsigned char *)str; *p; p++) {
@@ -105,9 +105,9 @@ void json_str(const char *js, const char *key, char *out, size_t n)
     out[i] = 0;
 }
 
-/* ---------------- liaison avec le contrôleur ---------------- */
-/* Chaque thread a sa propre connexion (*coid) : sur QNX, TimerTimeout
- * est propre au thread ; en simulation, une connexion = un socket. */
+/* ---------------- link with the controller ---------------- */
+/* Each thread has its own connection (*coid): on QNX, TimerTimeout is
+ * per thread; in simulation, one connection = one socket. */
 static pthread_mutex_t g_conn_mu = PTHREAD_MUTEX_INITIALIZER;
 
 int ctrl_send_on(int *coid, const void *m, size_t ml, void *r, size_t rl)
@@ -246,7 +246,7 @@ static void api_proposal(sbuf_t *o, const char *body)
 
     mg_verdict_t v;
     if (ctrl_send(&m, sizeof m, &v, sizeof v) != 0) {
-        /* contrôleur absent : rien n'est exécuté (sûr par défaut) */
+        /* controller absent: nothing is run (safe by default) */
         sb_add(o, "{\"accepted\":false,\"rule\":\"R2\",\"reason\":\"controller unreachable\"}");
         return;
     }
@@ -384,7 +384,7 @@ static void handle_client(int fd)
     close(fd);
 }
 
-/* Charge CPU de démonstration, à la priorité (basse) de la passerelle. */
+/* Demonstration CPU load, at the (low) gateway priority. */
 static void *burner(void *arg)
 {
     (void)arg;
@@ -431,7 +431,7 @@ int main(int argc, char **argv)
         mg_log("port %d: %s", port, strerror(errno));
         return 1;
     }
-    mg_log("interface : http://<adresse>:%d/  (fichiers : %s)", port, g_www);
+    mg_log("web UI: http://<address>:%d/  (files: %s)", port, g_www);
 
     for (;;) {
         struct pollfd pf = { .fd = ls, .events = POLLIN };

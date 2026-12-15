@@ -62,7 +62,7 @@ int mg_set_priority(int prio)
 void mg_lock_memory(void)
 {
 #ifdef MG_QNX
-    /* Évite les défauts de page pendant le traitement d'une alerte. */
+    /* Avoid page faults while an alert is being handled. */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
         mg_log("mlockall: %s", strerror(errno));
 #endif
@@ -82,7 +82,7 @@ void mg_crash_now(const char *why)
 {
     mg_log("FAULT INJECTION: crash (%s)", why);
     volatile int *p = NULL;
-    *p = 42;                    /* vrai SIGSEGV : HAM voit une mort réelle */
+    *p = 42;                    /* real SIGSEGV: HAM sees a real death */
     abort();
 }
 
@@ -90,7 +90,7 @@ void mg_hang_now(const char *why)
 {
     mg_log("FAULT INJECTION: hang (%s)", why);
     volatile unsigned long n = 0;
-    for (;;) {                  /* ne répond plus aux messages */
+    for (;;) {                  /* stops answering messages */
         n++;
         if ((n & 0xFFFFFF) == 0) usleep(1000);
     }
