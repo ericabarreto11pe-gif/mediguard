@@ -89,6 +89,20 @@ Evidence: "Crash the robot" button → log "HAM pulse: robot died, restarting" t
 The alert latency is higher than in simulation because the VM runs on a laptop under VirtualBox:
 these are comparative values, not a real-time guarantee.
 
+### End-to-end runs with Unity on the Mac, 2026-12-15 (school Wi-Fi, from the Unity log)
+
+| What | Result |
+|---|---|
+| Mission from the Unity nurse station (MSN-203, AMOXICILLIN for P-014, room 14) → QNX verdict M1–M5 | **191 ms** round trip over Wi-Fi, then delivered to the right patient and `COMPLETED` |
+| Mission requested while the controller is in `SAFE_HOLD` | refused by **M2** in 95 ms and 152 ms |
+| Person walks into the path (O1) | QNX `PAUSE` + O1 WARNING; the person walks past the robot, QNX resumes, mission MSN-202 delivered |
+| Operator recovery "abort and return" (S1–S6) | accepted in **247 ms** round trip |
+| Mac → QNX HTTP round trip (`/api/state`, 10 requests) | **84–417 ms** |
+| Unity local watchdog (400 ms) | froze the robot **88 times** in the evening (gaps of 400–507 ms); each time the robot stayed still until QNX authorised the resume |
+
+The Wi-Fi gaps are the main limit of the demo, not QNX: on a phone hotspot or Ethernet the freezes
+disappear. They also show the design working: without news from QNX, the robot does not move.
+
 ### Measured in simulation (Linux/macOS, UNIX sockets: reference only, no real-time value)
 
 | What | Result |

@@ -372,6 +372,9 @@ only accepts the resume once its checks S1–S6 are all green.
 * **342 AI proposals accepted, 244 refused** (R6 patient's face zone and workspace, R7 8 mL dose);
   3rd refusal in 10 s → HOLD *"AI unreliable"* in **2–13 ms**.
 * An *"AI unreliable"* HOLD can now only be lifted by a human (rule R5): the AI's own RESUME is refused.
+* Unity missions over school Wi-Fi: mission verdict in **191 ms** round trip, delivered to the right
+  patient; a person in the path paused the robot (O1) until they walked past; the 400 ms Unity watchdog
+  froze the robot 88 times on Wi-Fi gaps (400–507 ms), and it never moved without QNX.
 
 In simulation (reference only, no real-time value): patient alert → robot in HOLD in **239 µs**;
 robot crash recovered in ≈ 180 ms, robot hang (detect, kill, restart) in ≈ 240 ms.
