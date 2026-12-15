@@ -41,7 +41,11 @@ Monitor 50 ms, controller 20 ms, robot 10 ms. The pulse is delivered at the prio
 
 Evidence: `pidin -f anp | grep mg_`; comparative measurement below.
 
-## 4. HAM (High Availability Manager)
+## 4. Process supervision: built-in, with an optional HAM integration
+
+> **Status.** What runs in the demo, and what every measurement comes from, is the **built-in supervision** (`waitpid(WNOHANG)` + `posix_spawn()`, described at the end of this section). The **HAM** integration below is written against the HAM API but has **not been compiled or tested**: the SDP 8.0 used for this project does not ship `<ha/ham.h>` or `libham`, so the binaries are built with `HAM=0` and started with `run_qnx.sh --no-ham`. The interface shows it: status light "Supervision: internal".
+
+### Optional HAM integration (written, not built)
 
 `controller/supervisor.c`, built with `-DMG_HAVE_HAM`, linked with `-lham`:
 
@@ -54,11 +58,13 @@ Evidence: `pidin -f anp | grep mg_`; comparative measurement below.
 
 Multi-step recovery: a **hung** robot does not die by itself. The controller detects 3 timeouts (≈ 90 ms), goes into HOLD, sends `SIGKILL`, then HAM restarts it. The robot restarts in HOLD (safe start) and the controller stays in HOLD until a resume validated by the rules.
 
-Fallback without HAM: `waitpid(WNOHANG)` + `posix_spawn()` after 150 ms, same path for the rest. "Supervision: internal fallback" status light in the interface. Certified alternative to study: QPLMS.
+### Built-in supervision (used in the demo)
+
+`waitpid(WNOHANG)` + `posix_spawn()` after 150 ms, same path for the rest. "Supervision: internal fallback" status light in the interface. Certified alternative to study: QPLMS.
 
 To check on day one: presence of the `ham` binary, of `<ha/ham.h>` and of `libham` in SDP 8.0. Otherwise `make qnx HAM=0`.
 
-Evidence: "Crash the robot" button → log "HAM pulse: robot died, restarting" then "robot back (pid …): recovered in … ms".
+Evidence in the demo (built-in supervision): "Crash the robot" button → log "robot restarted by internal supervision (pid …)" then "robot back (pid …): recovered in … ms". With HAM, the first line would read "HAM pulse: robot died, restarting".
 
 ## 5. Fault isolation (micro-kernel)
 

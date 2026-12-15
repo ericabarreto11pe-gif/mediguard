@@ -1,6 +1,6 @@
 # MediGuard — the AI proposes, QNX decides
 
-A 2D medical assistance robot where **every action proposed by an AI is validated by a real-time safety controller running on QNX 8.0**. If the patient deteriorates, if the AI proposes something dangerous, answers too late or goes silent, if a process crashes or hangs, the robot goes **into HOLD on its own**, and the system repairs itself (HAM).
+A 2D medical assistance robot where **every action proposed by an AI is validated by a real-time safety controller running on QNX 8.0**. If the patient deteriorates, if the AI proposes something dangerous, answers too late or goes silent, if a process crashes or hangs, the robot goes **into HOLD on its own**, and the controller restarts the failed process itself (built-in supervision; see the HAM note below).
 
 Hackathon category: **Robotics and medical**.
 
@@ -11,7 +11,7 @@ A robot at a patient's bedside must stop **within a bounded delay** when an aler
 - synchronous messaging `MsgSend/MsgReceive/MsgReply` with **priority inheritance**: the monitor's alert (prio 30) crosses the controller and the robot at its own priority;
 - **pulse timers** for drift-free periodic loops (monitor 20 Hz, controller 50 Hz, robot 100 Hz);
 - **strict priorities**: the web gateway runs at 10, it cannot delay the critical path;
-- **HAM** (High Availability Manager) to restart a dead process automatically;
+- **process supervision**: the controller restarts a dead or hung process itself (`waitpid` + `posix_spawn`). This built-in supervision is what runs in the demo. An optional **HAM** (High Availability Manager) integration is written in `controller/supervisor.c` (`-DMG_HAVE_HAM`), but it has **not been compiled or tested**: the SDP used does not ship the HAM headers;
 - micro-kernel: a crashing service does not take the rest down.
 
 ## Architecture
@@ -25,13 +25,13 @@ A robot at a patient's bedside must stop **within a bounded delay** when an aler
  └───────────────┘                 │ HTTP               │ supervisor     │           └──────────┘
  ┌───────────────┐                 │                    └──────▲─────────┘
  │ browser       │ ────────────────┘                    MsgSend│ (20 Hz)
- │ 2D interface  │                                      ┌──────┴─────┐       ┌─────┐
- └───────────────┘                                      │ mg_monitor │       │ HAM │ restart + pulse
-                                                        │ prio 30    │       └─────┘
+ │ 2D interface  │                                      ┌──────┴─────┐       ┌─────────────┐
+ └───────────────┘                                      │ mg_monitor │       │ supervision │ waitpid + restart
+                                                        │ prio 30    │       └─────────────┘
                                                         └────────────┘
 ```
 
-Messages only flow **downward** (monitor → controller → robot; gateway → controller): no deadlock is possible. Upward notifications use pulses (HAM, timers).
+Messages only flow **downward** (monitor → controller → robot; gateway → controller): no deadlock is possible. Upward notifications use pulses (timers).
 
 | Program | Role | File |
 |---|---|---|
@@ -96,7 +96,7 @@ Building from Windows without make or bash: see [`windows/README.md`](windows/RE
 
 If the network between the PC and the VM is blocked (school firewall), open `web/index.html?gw=http://<qnx-ip>:8080` directly from disk.
 
-Without HAM (binary missing or `HAM=0`), the controller automatically switches to its internal supervision (waitpid + restart), in the spirit of QPLMS; the "Supervision" status light shows it.
+Without HAM (binary missing or `HAM=0`), the controller automatically switches to its internal supervision (waitpid + restart), in the spirit of QPLMS; the "Supervision" status light shows it. **This internal supervision is the mode used for every demo and measurement**: the HAM path has not been built, because the SDP used does not ship `<ha/ham.h>` or `libham`.
 
 ## The AI
 
@@ -111,7 +111,7 @@ AI failure demos: `--chaos` (or the "Malicious AI" button: an unverified chart n
 
 Every C program accepts `--crash-after S` (real SIGSEGV) and `--hang-after S` (infinite loop), for example `--robot-cmd "/.../mg_robot --crash-after 30"`. From the interface: crash/hang the robot or the monitor, desaturation, operator stop and resume.
 
-Multi-step recovery: hung process → logical HOLD → `SIGKILL` → death detected → restart (HAM or internal) → robot restarted **in HOLD** → resume only if the rules allow it. The recovery time is measured and displayed.
+Multi-step recovery: hung process → logical HOLD → `SIGKILL` → death detected → restart (internal supervision; HAM if built) → robot restarted **in HOLD** → resume only if the rules allow it. The recovery time is measured and displayed.
 
 ## Demo scenario (under 3 minutes)
 

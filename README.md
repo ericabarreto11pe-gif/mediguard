@@ -72,7 +72,7 @@ A robot at a patient's bedside must stop **within a bounded delay** whatever els
 | Strict **SCHED_RR priorities** | the web / Unity gateway runs at prio 10 and can never delay the critical path (29–30) | `qnx/common/mg_common.c` |
 | **Pulse timers** (`CLOCK_MONOTONIC`) | drift-free loops: monitor 20 Hz, controller 50 Hz, robot 100 Hz | `mg_server_add_timer` |
 | **Micro-kernel isolation** | a crashed robot or monitor process does not take the rest down | `qnx/controller/supervisor.c` |
-| **HAM** (High Availability Manager), with internal fallback | dead process → HOLD → automatic restart → robot restarts **in HOLD** | `qnx/controller/supervisor.c` |
+| **Process supervision**, built in (`waitpid` + `posix_spawn`); optional HAM integration written but not built (the SDP used ships no HAM headers) | dead or hung process → HOLD → automatic restart → robot restarts **in HOLD** | `qnx/controller/supervisor.c` |
 | `TimerTimeout` on every send | no caller stays blocked by a frozen server (30 ms to the robot) | `mg_send` |
 
 Full evidence, call by call: [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md).
@@ -93,12 +93,12 @@ Full evidence, call by call: [`qnx/QNX_EVIDENCE.md`](qnx/QNX_EVIDENCE.md).
  │  - mission / recovery req.   │ ◀────────── │ 192.168.56.101   │ ◀─│  mg_controller (prio 29) — rules, supervision     │
  │  - local watchdog 400 ms     │             └──────────────────┘   │        │ MsgSend            ▲ MsgSend (20 Hz)      │
  └──────────────────────────────┘                                    │  mg_robot (prio 29)   mg_monitor (prio 30)        │
-                                                                     │                       HAM: restart + pulse        │
+                                                                     │  supervision: waitpid + restart (built in)        │
                                                                      └──────────────────────────────────────────────────┘
 ```
 
 Messages only flow **downward** (monitor → controller → robot; gateway → controller): no deadlock
-is possible. Upward notifications use pulses (timers, HAM).
+is possible. Upward notifications use pulses (timers).
 
 ### 3.2 One delivery, message by message
 
@@ -209,7 +209,8 @@ powershell -ExecutionPolicy Bypass -File windows\build_qnx.ps1
 
 Expected output: `built build/qnx-x86_64/mg_monitor`, `mg_robot`, `mg_controller`, `mg_gateway`.
 (The script uses `qcc` from the SDP. HAM headers are not shipped with this SDP, so the controller
-uses its built-in supervision; on an SDP with HAM, use `make qnx`.)
+uses its built-in supervision, which is what the demo runs. The HAM path in `supervisor.c` is
+written but has never been compiled; on an SDP with HAM, `make qnx` would build it.)
 
 ### Step 2 — Copy them to the QNX VM
 

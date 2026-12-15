@@ -46,7 +46,7 @@ Controller: 3 refusals in 10 s → HOLD; AI silent for 10 s → HOLD; monitor si
 
 | Request | Content |
 |---|---|
-| `GET /api/state?since=N` | `{controller, now_ms, uptime_ms, state:"STARTING|ACTIVE|HOLD", hold_reason, supervision:"HAM|interne", patient:{ok,pid,restarts,age_ms,hr,spo2,sys,dia,alert,stable_ms}, robot:{ok,pid,restarts,last_recovery_ms,mode:"IDLE|MOVING|DISPENSING|HOLD",hold_cause,x,y,tx,ty,dispensed_ml,uptime_ms}, ai:{active,chaos,last_ms,accepted,rejected}, latency:{n,last_us,min_us,avg_us,max_us}, limits:{ws,forbidden,station,home,speed_max,dose_max,dose_window,stale_ms}, last_seq, events:[{seq,t_ms,level,src,msg}], proposals:[{t_ms,cmd,x,y,speed,dose_ml,source,rationale,verdict:{accepted,rule,reason}}]}` |
+| `GET /api/state?since=N` | `{controller, now_ms, uptime_ms, state:"STARTING|ACTIVE|HOLD", hold_reason, supervision:"HAM|internal", patient:{ok,pid,restarts,age_ms,hr,spo2,sys,dia,alert,stable_ms}, robot:{ok,pid,restarts,last_recovery_ms,mode:"IDLE|MOVING|DISPENSING|HOLD",hold_cause,x,y,tx,ty,dispensed_ml,uptime_ms}, ai:{active,chaos,last_ms,accepted,rejected}, latency:{n,last_us,min_us,avg_us,max_us}, limits:{ws,forbidden,station,home,speed_max,dose_max,dose_window,stale_ms}, last_seq, events:[{seq,t_ms,level,src,msg}], proposals:[{t_ms,cmd,x,y,speed,dose_ml,source,rationale,verdict:{accepted,rule,reason}}]}` |
 | `POST /api/proposal` | `{cmd,x,y,speed,dose_ml,basis_ms,source,rationale}` → `{accepted,rule,reason}` |
 | `POST /api/inject` | `{op: DESAT|CRASH_ROBOT|HANG_ROBOT|CRASH_MONITOR|HANG_MONITOR|RESUME|HOLD|AI_CHAOS_ON|AI_CHAOS_OFF}` → verdict |
 

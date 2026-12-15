@@ -186,7 +186,7 @@ typedef struct {
     int64_t uptime_ms;
     int32_t ctrl_state;
     char    hold_reason[96];
-    int32_t supervision;        /* 0 interne (repli), 1 HAM */
+    int32_t supervision;        /* 0 internal (fallback), 1 HAM */
 
     /* patient */
     int32_t monitor_ok;
